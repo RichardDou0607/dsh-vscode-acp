@@ -1,0 +1,72 @@
+# Phase 0 Spike Report — 官方 ACP 回路验证
+
+- 日期：2026-12-16 · 机器：macOS arm64 · `dsh --version` = **0.3.0-rc.3**（桌面版内置 CLI，经 `/usr/local/bin/dsh` 符号链接）
+- 客户端：`@agentclientprotocol/sdk` 2.15.0（stable v1）· IDE MCP server：`@modelcontextprotocol/server` 2.5.0 + `@modelcontextprotocol/node` 2.1.2
+- 脚本：`spike/acp-probe.mjs`（full，20 步）、`spike/acp-probe-edge.mjs`（edge，6 步）、`spike/acp-probe-patch-mcp.mjs`（patch-mcp，9 步）；共享 `spike/lib/probe-kit.mjs`
+- 证据：`spike/fixtures/acp-probe-{full,edge,patch-mcp}-0.3.0-rc.3.json`（脱敏）；原始报文在 `spike/fixtures/raw/`（gitignored）
+- 三次运行退出码均为 0；**stdout 零非 JSON 行**（三个子进程均干净），stdin EOF 后 15–72 ms 内 exit 0
+
+## 1. 结论一览（PLAN.md 里的【spike 验证】逐条落地）
+
+| 问题 | 结论 | 证据 |
+| --- | --- | --- |
+| 官方 ACP 在 0.3.0-rc.3 上可用？ | **是**。`initialize` 377–428 ms；`agentInfo.name = deepseek-harness-acp`，`version 0.0.1`；`protocolVersion 1` | full `initialize` |
+| 能力声明 | `sessionCapabilities: {close, list, resume}`；`mcpCapabilities.http: true`；`promptCapabilities: {image: false, audio: false, embeddedContext: false}`；`authMethods: []`；**无** `loadSession` / fs / terminal | full `initialize` |
+| 会话全生命周期 | `session/new` 237–337 ms · `close` 3–10 ms · `resume` 17–233 ms（一次 817 ms）· `list` 14–57 ms · `set_config_option` 3 ms | full steps |
+| 持久化跨进程 | 进程 #1 关闭后 EOF；进程 #2 `session/list` 能列出并 `resume` 成功 | full `#2` |
+| 单写者 | 会话被 #2 持有时，#3 `session/list` **仍列出它**，但 `resume` 被拒：`-32603 Internal error`，**`data.details: "session \"<id>\" is already owned by an active write handle"`** | full `singleWriter` |
+| 流式粒度 | **无 token 级流**：每条助手消息 = 1 个 `agent_message_chunk`（带 `messageId`），每段思考 = 1 个 `agent_thought_chunk`；多步任务按 思考→tool_call→tool_call_update→思考→…→消息 交错 | edge 时间线 |
+| 工具更新形状 | `tool_call {toolCallId, title, kind:"other", status:"in_progress", rawInput}` → `tool_call_update {toolCallId, status:"completed"\|"failed", content:[{type:"content",content:{text}}]}`；**kind 一律 `other`**（read/bash/job_output 都是），只能按 `title` 映射 | full/edge updates |
+| 用量 | 每步后 `usage_update {used, size: 1000000}` | updates |
+| 审批请求形状 | `session/request_permission` 的 `toolCall` **只带 `toolCallId`**（title/kind/status/rawInput/content 全空）；`options` 只有 **`allow_once`**（"Allow once"）和 **`reject_once`**（"Reject"），**没有 `allow_always`** | edge `permissions` |
+| 什么触发审批 | **沙箱升级**：首次 `bash` 在 `workspace-write` 下被拒（"Operation not permitted [sandbox: …]"），模型重试申请 `danger-full-access` 时才发请求。普通 `echo`/读文件**不触发**。写工作区外 → 2 次审批（写、删各一次） | edge E |
+| 网络 | **不触发审批**，但沙箱里 `curl` 无超时会**静默挂起**，60 s 后被转入后台任务（`"[still running after 60000ms; moved to background job bash-…]"`），Agent 自己 kill 后加 `--max-time` 重试成功；整轮 **86 s** | edge F |
+| 取消 | 短单步轮次：cancel 落在 `end_turn` 之后，无效。多步轮次：在 `sleep 30` 的 `tool_call in_progress` 时 cancel → 该工具 `tool_call_update status:"failed"`，content `"Error: tool call aborted"`，prompt 响应 **`stopReason:"cancelled"`**，5 ms 内返回 | full C / edge G |
+| `session/list` 语义 | **本进程内活跃的会话不列出**（`activeSessionListed:false`）；关闭后才列出；条目**只有 `{sessionId, cwd}`**，无标题/时间 | full |
+| `session/set_title` | **不支持**：`-32601 "Method not found": session/set_title` | patch-mcp |
+| 模型目录 | `configOptions[0] = {id:"model", type:"select"}`，分组 `deepseek-official`（deepseek-v4-flash / deepseek-flash=V4.1-Flash / deepseek-v4-pro）与 `deepseek-account`（flash / v4-pro）；**value 是 JSON 编码的 `[provider, model]` 字符串**；默认 `["deepseek-official","deepseek-v4-flash"]` | full `session` |
+| 推理档位 | `configOptions[1] = {id:"reasoning_effort"}`，off / low / high / max，默认 `high`；`set_config_option {configId:"reasoning_effort", value:"low"}` 3 ms 生效 | full |
+| `--patch` 改默认模型 | **组合层生效、运行时不生效**：`--dump-config` 显示 `agent-default-model` 被覆盖为 deepseek-flash，但 `session/new` 的 `model.currentValue` 仍是 v4-flash（持久化的用户默认选择优先）→ **扩展用 `set_config_option`，别靠 `--patch`** | patch-mcp `patch` |
+| `--patch` 带入用户插件 | **不行**：插入 `dsh-gold-oracle` 行后启动报 `importFailure`（包只在 desktop profile 的 node_modules 里可解析），行被跳过，Agent 回答没有 `gold_snapshot` | tmp 诊断 |
+| IDE MCP 通道（HTTP） | **可行**，但 DSH 的 MCP client 先发 **`server/discover`**（`_meta io.modelcontextprotocol/protocolVersion = 2026-07-28`），失败再回退 `initialize` `2025-11-25`。经典 `@modelcontextprotocol/sdk` 1.32.2 → 400/500 → `mcp-client: initial connection or tool synchronization failed`；换 `@modelcontextprotocol/server` 2.5.0 → 挂载 337 ms（3 个 POST），Agent 调用 **`mcp__probe-ide__ping`** 成功返回 `pong: hello` | patch-mcp `mcp` |
+| MCP 挂载失败回滚 | 错 URL / 错 token 都让 `session/new` 直接失败（同一个泛化错误 `-32603 … initial connection or tool synchronization failed`），**服务端确实收到了 401**（token 校验生效） | patch-mcp |
+| ACP SDK 2.15.0 API | stable v1 已含 `session/list / resume / close / set_config_option / set_title` 常量；handler 收到 `{params}`；`ndJsonStream(output, input)`；`request(method, params, {cancellationSignal})` | 源码 |
+
+## 2. 对方案的修正（已回写 PLAN.md）
+
+1. **模型/档位一律走 `set_config_option`**（D-5 改）：`--patch` 只保留给"高级覆盖"，不再承担模型配置。
+2. **审批卡片必须关联前一个 `tool_call`**（D-6 补）：请求里只有 `toolCallId`，标题和命令要从缓存的 `tool_call` 更新里取。
+3. **"本会话允许同类"必须客户端实现**（D-6 补）：Agent 只给 `allow_once`/`reject_once`，扩展按 toolCallId 对应的 `title` 做会话级自动放行。
+4. **取消的渲染语义**：`tool_call_update.status = failed` + "tool call aborted" + prompt `cancelled` = 用户取消，不是错误。
+5. **会话标题客户端保存**：`session/list` 只有 `{sessionId, cwd}`，`set_title` 不支持 → 扩展在 `globalState` 里按 sessionId 存标题（取首条用户消息前 N 字）。
+6. **活跃会话不在 `session/list` 里**：会话列表 = 客户端的打开标签 + 服务端可恢复列表，两边要合并去重。
+7. **单写者识别**：`resume` 失败且 `data.details` 匹配 `/already owned by an active write handle/` → 提示"在桌面端或另一个窗口打开中"，而不是"连接失败"。
+8. **IdeMcpServer 必须用 `@modelcontextprotocol/server` ≥ 2.5**（+ `@modelcontextprotocol/node` 的 `toNodeHandler`），经典 1.x SDK 与 DSH 的 MCP client 不兼容。
+9. **工具卡片按 `title` 映射图标**（`kind` 恒为 `other`）；MCP 工具的 `title` 形如 `mcp__<server>__<tool>`。
+10. **长任务 UX**：工具 60 s 未完会被转后台任务（content 里有标记），卡片要能显示"仍在运行"并提供停止。
+11. **图片在 acp profile 不可用**（`promptCapabilities.image:false`）——Phase 2 的贴图功能降级为"仅文本 + resource_link"。
+
+## 3. 仍未解决 / 需要你决定
+
+**用户插件进不了 acp profile。** `--patch` 已证实不行；可行路径是 dsh-acp-door 文档里的做法——从出厂模板派生一个专用 profile，再把插件装进去：
+
+```sh
+dsh --profile vscode --from-default-profile acp          # 新建 ~/.dsh/profiles/vscode（只新增，不动现有 profile）
+dsh plugin --profile vscode add dsh-gold-oracle           # 按需装入插件（可多个）
+```
+
+之后扩展启动 `dsh --profile vscode` 而不是 `acp`。这会在 `~/.dsh/profiles/` 下**新增**一个目录（可删除回滚），不修改 desktop/web。要不要做、默认装哪些插件（gold-oracle / developer-mode / team-model / …），等你拍板；不做的话 VS Code 里的 Agent 只有出厂工具栈（bash/fs/web/skill/subagent/todo/goal/workflow）。
+
+## 4. 耗时基线（deepseek-v4-flash，reasoning high）
+
+| 操作 | 典型耗时 |
+| --- | --- |
+| `initialize` | ~400 ms |
+| `session/new`（无 MCP / 有 MCP） | ~250 ms / ~340 ms |
+| 读文件并回答 | 1.2–1.4 s |
+| 跑一条 `echo` 并回答 | 1.1–3.0 s |
+| 只回复 ok（恢复后） | ~1.0 s |
+| 经 MCP 调一次 ping 并回答 | 2.4 s |
+| 工作区外写入（含 2 次审批） | 5.1 s |
+| 无超时 `curl`（沙箱挂起 → 后台 → 重试） | 86 s |
+| 取消多步轮次 | 5 ms 内返回 `cancelled` |
