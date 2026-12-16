@@ -1,0 +1,18 @@
+{
+  "name": "dsh-vscode-acp",
+  "version": "0.0.0-spike",
+  "private": true,
+  "type": "module",
+  "description": "DSH for VS Code: a native chat extension that drives DeepSeek Harness through the official ACP profile (dsh --profile acp). Phase 0 spike.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "spike": "node spike/acp-probe.mjs",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "^2.15.0"
+  }
+}

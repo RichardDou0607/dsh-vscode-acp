@@ -1,0 +1,378 @@
+# DSH for VS Code（ACP 版）实施方案
+
+> 状态：草案 v1 · 2026-12-16
+> 依据：官方 [`@deepseek-ai/dsh-acp` README（仓库 HEAD）](https://github.com/deepseek-ai/deepseek-harness/blob/HEAD/packages/acp/acp/README.md)、[`@agentclientprotocol/sdk`](https://github.com/agentclientprotocol/typescript-sdk) 2.15.0、本机 DSH 0.3.0-rc.3 内核探查、Claude Code VS Code 扩展官方文档与**已完成的**逆向报告 [`../research/claude-code-vscode-ide-protocol.md`](../research/claude-code-vscode-ide-protocol.md)（其 §I 的启示已吸收为 D-11～D-13 与 §9.1）。
+> 标注 **【spike 验证】** 的条目是写代码前必须用真实 `dsh --profile acp` 跑通确认的假设，不是已证实的事实。
+
+---
+
+## 0. 任务卡
+
+| 项 | 内容 |
+| --- | --- |
+| **目标** | 做一个 VS Code 扩展：原生聊天面板（侧栏 + 编辑器标签页）、流式消息、工具卡片、审批卡片、模型/推理档位切换、会话列表与恢复、文件 diff 在 VS Code 原生 diff 视图里审阅。Agent 运行时是 DSH，**通过官方 `dsh --profile acp`（ACP v1，stdio）驱动**，由扩展作为子进程拥有。 |
+| **非目标** | ① 不接入正在运行的桌面端内核（那是 HTTP+WS 路线，协议无契约）；② 不做 DSH 专属展示（计划/待办/标题/终端视图）——ACP 不暴露；③ 不通过 ACP 做 elicitation（向用户提问）——官方明确不支持；④ 不 fork、不修改 DSH；⑤ MVP 不上 Marketplace，只打本地 VSIX。 |
+| **完成定义** | Phase 1–3 全部验收标准通过：在 VS Code 里新建会话 → 提问 → 看到消息/思考/工具卡片 → 审批 → 让 Agent 改文件 → 原生 diff 审阅接受 → 重载窗口后恢复会话并续跑被打断的步骤；`dsh` 被杀/升级后给出可操作的错误而不是"连接失败"。 |
+| **仓库与分支** | 新目录 `插件工厂/dsh-vscode-acp/`，**独立 git 仓库**（workspace 根不是 git 仓库，按惯例每个项目一个 repo）。分支：`spike/acp-loop` → `feat/mvp-extension` → `feat/ide-mcp-server` → `feat/hardening`。**不悄悄 `git init`，等你确认第 10 节的 D-4。** |
+| **不可逆风险** | 本方案不修改 DSH 的 profile 文件（只在扩展 `globalStorage` 下生成 `--patch` 文件），卸载扩展即回滚。Phase 4 若做伴随 DSH 插件会改 profile，需单独确认。 |
+| **待确认项** | 见第 10 节，共 6 项（D-1～D-6）。 |
+
+---
+
+## 1. 为什么以官方 ACP 为底座
+
+### 1.1 官方 ACP 现在给什么（HEAD，比 8 月的 rc.2 手册丰富得多）
+
+| 能力 | `dsh --profile acp` 提供 | 对扩展的意义 |
+| --- | --- | --- |
+| 传输 | stdio 上的 ACP v1 JSON-RPC（NDJSON），stdout 只许协议流量 | 没有 token/cookie/端口——扩展拉子进程即可 |
+| `initialize` | 协议版本 + 能力；DSH 额外带 `session/list`、`session/resume`、`session/close`、Streamable HTTP MCP | 能力协商的锚点 |
+| `authenticate` | 立即成功，无需认证 | 省掉整套配对 |
+| `session/new` | 绝对 `cwd`；可挂 stdio/HTTP MCP server；返回完整配置项（模型、推理档位） | IDE 工具通道从这里接进去 |
+| `session/list` / `session/resume` / `session/close` | 持久化会话，跨进程重启可列出、恢复、关闭；恢复不重放旧更新 | 会话列表 + 重载恢复 |
+| `session/set_config_option` | 改 `model` / `reasoning_effort`，下一步生效 | 模型/档位选择器 |
+| `session/prompt` | 文本、资源链接、图片（PNG/JPEG/WebP/GIF，需附件存储+精确路由）；每会话一个在途 prompt | 发消息、@文件、贴图 |
+| `session/cancel` / `$/cancel_request` | 取消在途 prompt | 停止按钮 |
+| `session/update` 通知 | 已提交的助手消息、思考、**通用工具生命周期**、配置变化、**上下文用量**，按会话串行 | 消息流、思考折叠、工具卡片、用量条 |
+| `session/request_permission` | 一次性 allow/reject，客户端可自动应答 | 审批卡片 + 客户端"权限模式" |
+| 明确不支持 | `session/load`（重放）、删除、fork、额外目录、SSE/ACP 传输的 MCP、modes、commands、plans、terminals、客户端文件操作、**elicitation** | 这些功能要么客户端自己实现，要么放弃 |
+
+### 1.2 对照 Claude Code 稳定的四个决定
+
+| Claude Code 的决定 | 本方案的对应物 |
+| --- | --- |
+| 扩展自己拉 runtime 子进程，走控制协议 | 扩展拉 `dsh --profile acp` 子进程，走 ACP v1 |
+| 会话 = 磁盘 transcript + 进程锁（单写者，10 分钟宽限，"Open here anyway"） | DSH `~/.dsh` 持久化会话；`session/resume` 拒绝活动会话（单写者）；ACP 无强制接管 → 明确提示"去另一边关闭" |
+| 断线后 `reinitialize()` + 幂等审批回调 | 子进程退出即传输断；重启后 `session/list` + `session/resume`；审批请求按 `requestId` 去重 |
+| IDE 能力走独立 MCP 通道（锁文件配对） | 扩展自己起回环 HTTP MCP server，**在 `session/new` 时把 URL+token 交给 Agent**——不需要锁文件，因为扩展就是 ACP 客户端 |
+
+### 1.3 必须接受的差距
+
+| 差距 | 原因 | 处理 |
+| --- | --- | --- |
+| 没有 token 级流式输出 | DSH 只把"已提交"的消息/思考发上线，原始 delta 不出内核 | UI 用"工作中"指示器 + 思考/工具更新填充等待；向官方提 issue |
+| 没有向用户提问（elicitation） | 官方明确排除 | MVP 不支持；Phase 4 评估伴随插件或上游贡献 |
+| 没有 diff 审阅记录 / 计划 / 待办 / 标题 | 同上 | diff 走我们自己的 `openDiff` 工具；其余放弃 |
+| DSH 斜杠命令不可用 | ACP 不暴露 `commands` | 客户端自带一小组：`/new` `/resume` `/close` `/model` `/effort` `/cancel` |
+| `acp` profile 的插件组合 ≠ 桌面端 | profile 各自独立 | **【spike 验证】** `--patch` 能否把用户已装的工具插件带进 acp profile |
+
+---
+
+## 2. 复用清单
+
+| 候选 | 位置 | 结论 | 理由 |
+| --- | --- | --- | --- |
+| `@agentclientprotocol/sdk`（`client()`、`connectWith`、`methods.*`、`experimental/node` stdio 适配） | npm 2.15.0（`dsh-acp` 自身依赖 0.25.1） | **直接复用** | ACP 官方 TS 实现，client 侧 API 完整；用协议版本而非 SDK 版本判兼容 |
+| `@deepseek-ai/dsh-subagent-acp` 的 `run.ts` | monorepo `packages/subagent/subagent-acp` | **参考实现** | 展示 spawn → initialize → new → prompt 的正确顺序与 stopReason 映射；它是一次性子代理、自动拒绝审批，不能直接当交互客户端 |
+| `@agentclientprotocol/sdk/experimental/mcp-server` + `/experimental/server` | npm | **评估后复用，否则新建** | 用于 IDE MCP server；若 Streamable HTTP 传输不满足，改用 `@modelcontextprotocol/sdk` |
+| Claude Code 扩展的锁文件/双通道/权限模式设计 | 本机逆向 + 官方文档 | **借鉴设计，不复制代码** | 第 1.2 节 |
+| Vithrive 的 runtime 探测顺序（PATH → 桌面版内置 CLI → npx） | 第三方文档 | **借鉴** | macOS 桌面版需先从菜单装 `dsh` 命令 |
+| YichuAI/deepseek-harness-vscode、skymecode | 第三方 | **只看 UI 结构** | 它们走 HTTP+WS / 内置运行时，协议不同 |
+| workspace 既有项目的工程惯例 | `usage-meter/`、`whale-desktop-bridge/` 等 | **直接沿用** | ESM JavaScript、`node --test`、MIT、独立 repo、GitHub `RichardDou0607/*` |
+
+---
+
+## 3. 架构
+
+### 3.1 总览
+
+```
+┌────────────────────────── VS Code ──────────────────────────────┐
+│ extension host（ESM JS）                                        │
+│                                                                 │
+│  RuntimeResolver ──► 找 dsh：设置 > PATH > npx 固定版本           │
+│  ProcessManager ───► spawn dsh --profile acp [--patch <生成>]     │
+│  AcpClient ─────────► @agentclientprotocol/sdk client()          │
+│     initialize / new / list / resume / close / prompt / cancel    │
+│     ◄── session/update ──► SessionStore（每会话一个 reducer）      │
+│     ◄── request_permission ──► PermissionPolicy（去重+模式）        │
+│  IdeMcpServer ─────► http 127.0.0.1:<固定端口> + Bearer token      │
+│     getDiagnostics · getOpenEditors · openDiff · close_tab · …    │
+│                                                                 │
+│  Webview（侧栏 / 编辑器标签页）◄── postMessage ──► SessionStore     │
+│     每条 prompt 附带 <ide_opened_file> / <ide_selection>（D-11）   │
+└────────────────────────────┬────────────────────────────────────┘
+                             │ stdio NDJSON（ACP v1）
+                    ┌────────▼─────────┐
+                    │ dsh --profile acp │ ──► DSH Agent（工具、沙箱、记忆、插件）
+                    │ ~/.dsh 持久化会话  │ ──► MCP client ──► IdeMcpServer（回环）
+                    └──────────────────┘
+```
+
+两条通道与 Claude Code 同构：**① 控制通道**（扩展拥有子进程，ACP stdio）；**② IDE 能力通道**（Agent 通过 MCP 回头调用编辑器）。差别在于 ② 不需要锁文件发现——扩展在 `session/new` 时直接把 MCP server 的 URL 和 token 交给 Agent。
+
+### 3.2 组件职责
+
+| 组件 | 职责 | 不做什么 |
+| --- | --- | --- |
+| `RuntimeResolver` | 按优先级定位 `dsh`，读 `--version`，与固定版本区间比对 | 不自动安装、不升级 |
+| `ProcessManager` | 唯一子进程的生命周期：启动、就绪、退出、重启（指数退避）、stdout 非协议行隔离到日志 | 不在 `deactivate` 时杀会话（stdin EOF 让服务端静默收尾并持久化） |
+| `AcpClient` | 协议层薄封装：请求/通知/请求处理注册；超时；`requestId` 去重 | 不含 UI 逻辑 |
+| `SessionStore` | 每会话一个 reducer：消息、思考、工具卡片、用量、配置、在途状态 | 不直接碰 DOM |
+| `PermissionPolicy` | 审批决策：询问 / 本会话允许同类 / 自动；按 `requestId` 幂等 | 不绕过 DSH 沙箱 |
+| `IdeMcpServer` | 回环 MCP server，给 Agent 提供 5 个窄工具（对齐 Claude Code 工具面）；多会话各自作为 MCP client 连入 | 不把选区/活动文件做成工具（走附件）；不提供任意 `executeCommand`（MVP） |
+| `Webview` / `attach` | 渲染 + 输入；斜杠命令；@文件 → resource_link；活动文件/选区 → `<ide_*>` 附件 | 不直接调 ACP |
+
+### 3.3 关键设计决策
+
+| # | 决策 | 理由 |
+| --- | --- | --- |
+| D-1 | **一个子进程，多会话复用** | `dsh-acp` 一条连接可跑多个独立会话；避免 Claude Code 式每会话一进程的开销 |
+| D-2 | **runtime 来源优先级：设置 `dshAcp.command` → PATH `dsh` → 桌面版内置 CLI（macOS `/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh`，本机已验证存在，699 字节 sh 启动器，用 `ELECTRON_RUN_AS_NODE=1` 跑 `app.asar` 内的 `dsh-desktop-host/lib/cli.js`；Windows `<安装目录>\resources\runtime\cli\bin\dsh.cmd`）→ `npx --yes @deepseek-ai/dsh@<固定版本>`** | 本机实测 `dsh` 不在 PATH（macOS 桌面版需从菜单装，`/usr/local/bin` 为 root 所有、安装要管理员密码）；桌面版 CLI 可直接探测到就不必让用户装命令；npx 兜底但要固定版本 |
+| D-3 | **版本协商而非版本锁定** | `initialize` 读 `protocolVersion` 与能力；运行时方法做特性探测（`session/list` 等是 DSH 扩展，标准 v1 没有）；不满足则横幅提示升级，不白屏 |
+| D-4 | **共享 `~/.dsh`，不设 `DSH_HOME`** | 让 Agent 用桌面端同一套凭据、会话、插件；`subagent-acp` 的隔离 home 是为了嵌套子代理，不适用 |
+| D-5 | **用户配置通过生成的 `--patch` 文件注入**（provider/model 写进扩展 `globalStorage` 的 yaml） | 不碰用户的 profile 文件；卸载即清理 |
+| D-6 | **审批幂等**：同一 `requestId` 只应答一次；传输断后重连期间收到的重复请求直接回放已记录的决定 | 对齐 Claude Code 的 `canUseTool` 幂等要求 |
+| D-7 | **在途 prompt 落盘**：`workspaceState` 记录 `{sessionId, tabId, inFlight}`；重载后 `session/resume` 并提示/自动"继续" | 对齐 `continueAfterReload` |
+| D-8 | **IDE MCP server 固定端口 + token 存 SecretStorage；端口被占则换随机端口并提示** | 扩展宿主重启后，已恢复会话里挂的 MCP URL 仍有效（对齐 Claude Code 复用 `CLAUDE_CODE_SSE_PORT` + "Relaunch open terminals" 提示） |
+| D-9 | **stdout 污染隔离**：任何非 JSON 行进日志并计数，超过阈值报"runtime 输出被污染" | 官方警告"一行杂散日志就会毁掉传输" |
+| D-10 | **凭据环境变量白名单**：子进程环境剔除 credential 形状的变量，只透传显式配置（`DEEPSEEK_API_KEY` 从 SecretStorage 注入） | 与 `subagent-acp` 的环境清洗一致 |
+| D-11 | **选区/活动文件走附件不走工具**：每条 prompt 以 `<ide_opened_file path=…>` / `<ide_selection path=… start=… end=…>` 文本块附带，受 `attachOpenFile` / `attachSelection` 设置控制并遵守 `files.exclude` / `.gitignore`；`getOpenEditors` 保留为只读工具，子代理调用一律拒绝 | Claude Code 实测如此（附件类型 `ide_selection` / `ide_opened_file`），避免每轮让模型调工具拉取；子代理门控也对齐 |
+| D-12 | **openDiff 是阻塞式审批**：`vscode.diff` 打开虚拟 diff 标签页 + Accept/Reject 命令；`Promise.race`（关标签 → `DIFF_REJECTED`；Accept / 保存 → `FILE_SAVED`）；工具结果 = 两段 text（状态字 + 路径/标签名）；拒绝则编辑不落盘 | Claude Code 实测如此，把"人审"物化为一次会阻塞的 MCP 调用，不需要额外控制通道 |
+| D-13 | **spawn 环境清洗**：删除 `ELECTRON_RUN_AS_NODE`、`VSCODE_*` 后再注入显式配置；日志对名字含 KEY/TOKEN/SECRET/PASSWORD/CREDENTIAL 的变量打 `[REDACTED]` | Claude Code 扩展同样删除这两个变量；避免 Electron 环境泄漏让 `npx`/Node 子进程行为异常 |
+
+---
+
+## 4. 项目结构（文件级）
+
+沿用 workspace 惯例：ESM JavaScript、`node --test`、无框架构建；webview 用 Preact + esbuild 打包（唯一需要打包的部分）。
+
+```
+dsh-vscode-acp/
+├── package.json                 # name: dsh-vscode-acp, type: module, engines.vscode ^1.94.0
+├── README.md
+├── LICENSE                      # MIT
+├── .gitignore
+├── src/
+│   ├── extension.js             # activate/deactivate、命令注册、视图注册
+│   ├── runtime/resolver.js      # RuntimeResolver（D-2）
+│   ├── runtime/patch.js         # 生成 --patch yaml（D-5）
+│   ├── runtime/process.js       # ProcessManager（退避、退出处理、stdout 隔离 D-9）
+│   ├── acp/client.js            # AcpClient：基于 @agentclientprotocol/sdk
+│   ├── acp/feature-detect.js    # initialize 后探测 session/list/resume/close（D-3）
+│   ├── session/store.js         # SessionStore reducer
+│   ├── session/registry.js      # tab ↔ sessionId ↔ inFlight（D-7）
+│   ├── session/permission.js    # PermissionPolicy（D-6）
+│   ├── session/attach.js        # 活动文件/选区 → <ide_*> 附件（D-11）
+│   ├── ide-mcp/server.js        # IdeMcpServer（D-8）
+│   ├── ide-mcp/tools.js         # getDiagnostics/getOpenEditors/openDiff/close_tab/closeAllDiffTabs（executeCode 后置）
+│   ├── commands.js              # /new /resume /close /model /effort /cancel
+│   ├── webview/bridge.js        # 扩展宿主侧 postMessage 协议
+│   └── log.js                   # OutputChannel + 脱敏
+├── webview/
+│   ├── index.html
+│   ├── src/main.jsx             # Preact 入口
+│   ├── src/App.jsx              # 消息流、卡片、输入框
+│   ├── src/components/*.jsx     # Message / Thought / ToolCard / PermissionCard / UsageBar / Picker
+│   ├── src/state.js             # 与 SessionStore 同构的视图状态
+│   └── dev.html                 # mock 消息的开发页，供 layout_audit
+├── spike/
+│   ├── acp-probe.mjs            # Phase 0 探针：无 VS Code 跑通全链路
+│   └── fixtures/*.ndjson        # 脱敏后的真实协议录制，供单测
+├── test/
+│   ├── unit/*.test.mjs          # node --test
+│   ├── integration/fake-agent.mjs  # 假 ACP agent，测 ProcessManager/重连/污染
+│   └── contract/dsh-matrix.mjs  # 对固定 dsh 版本跑契约（本机，需 API key）
+├── scripts/
+│   ├── build-webview.mjs        # esbuild
+│   └── package-vsix.mjs         # vsce package
+└── docs/
+    ├── protocol-notes.md        # ACP 方法与 DSH 扩展方法速查
+    └── troubleshooting.md
+```
+
+`package.json` 关键声明：`contributes.viewsContainers.activityBar`、`views`（`dshAcp.sessions` 树 + `dshAcp.chat` webview）、`customEditors`（可选：会话标签页）、`commands`（Open in Side Bar / New Tab / New Session / Resume / Stop / Show Logs / Reconnect / Review Session Changes）、`configuration`（`dshAcp.command`、`dshAcp.pinVersion`、`dshAcp.provider`、`dshAcp.model`、`dshAcp.reasoningEffort`、`dshAcp.permissionMode`、`dshAcp.ideMcpPort`、`dshAcp.traceProtocol`）、`activationEvents: onStartupFinished`（锁文件通道不需要；但 D-8 固定端口需要早启动）。
+
+---
+
+## 5. 分阶段计划
+
+每阶段独立分支，各自有烟测与回归证据才算完成；烟测格式统一为 `[Smoke] cmd=… exit=0；关键路径 …`。
+
+### Phase 0 — Spike：证明回路（2 天）
+
+**目标**：不用 VS Code，用一个 Node 脚本把官方 ACP 的每个方法打一遍，录下真实报文，消灭第 1.3 节所有【spike 验证】标记。
+
+**前置**（✅ 2026-12-16 已完成）：`/usr/local/bin/dsh` → 桌面版启动器（手动 `sudo ln -s`，与菜单安装等价）；`which dsh` 解析正确；`dsh --version` = `0.3.0-rc.3`（exit 0，秒回）；`dsh --profile acp --dump-config` 组合成功，共 106 行，末两行为 `acp-app-startup → @deepseek-ai/dsh-acp-app`、`acp → @deepseek-ai/dsh-acp`，工具栈齐全（bash / fs / fs-search / web / skill / subagent / todo / goal / workflow / sandbox / approval / permission-presets），默认模型 `deepseek-official` / `deepseek-flash`。**基线事实**：acp profile 是出厂模板（不在 `~/.dsh/profiles/` 下），**不含用户在 web/desktop profile 装的插件**（如 gold-oracle）——`--patch` 能否补上待任务 2/4 验证；另外 acp profile 里已挂 `commands` / `plan-mode` / `user-questions` / `tool-todo` / `goal`，ACP 不暴露它们，但 Phase 4-B 伴随插件在同一内核内可以转发。
+
+**任务**
+1. `spike/acp-probe.mjs`：`spawn('dsh', ['--profile','acp'])` → `initialize` → `session/new({cwd})` → `session/prompt('读 package.json 并总结')` → 收全部 `session/update` → `session/request_permission` 回 `allow_once` → `session/cancel` 一次 → `session/list` → `session/resume` → `session/set_config_option(model)` → `session/close`。
+2. 用 `--patch` 注入 `provider/model`，确认生效。
+3. 起一个最小 HTTP MCP server，`session/new({mcpServers:[{type:'http', url, headers}]})`，让 Agent 调用它。
+4. **验证清单**（逐条写进 `spike/REPORT.md`）：
+   - [ ] `initialize` 返回的 `protocolVersion`、能力列表、DSH 扩展方法名
+   - [ ] `session/update` 实际出现的 kind（`agent_message_chunk` / `agent_thought_chunk` / `tool_call` / `tool_call_update` / 用量）与字段
+   - [ ] 是否真的没有 token 级 delta；首条更新相对模型首活动的延迟
+   - [ ] `session/resume` 一个**活动**会话的错误码/错误文本（单写者信号）
+   - [ ] `--patch` 能否把用户在 web/desktop profile 装的**工具插件**带进 acp profile（如 gold-oracle）
+   - [ ] stdin EOF 后子进程多久退出、会话是否可 `session/list` 到
+   - [ ] stdout 是否干净（有无日志行）
+   - [ ] MCP HTTP 挂载失败时的回滚行为
+5. 录制脱敏 fixtures 到 `spike/fixtures/`。
+
+**验收**：12 个方法/场景全部有记录；验证清单每项有结论（支持/不支持/数值）。
+**烟测**：`node spike/acp-probe.mjs` exit 0，stderr 打印每步耗时。
+**回滚**：纯脚本，删除目录即可。
+
+### Phase 1 — MVP 扩展（8–10 天）
+
+**目标**：扩展里能聊天、看工具卡片、审批、切换模型、恢复会话。
+
+**任务**
+1. 脚手架：`package.json`、`esbuild` webview、`vsce` 可打包；`F5` 能起扩展开发宿主。
+2. `RuntimeResolver` + `ProcessManager`（D-2、退避、D-9）。
+3. `AcpClient` + `feature-detect`（D-3）；请求超时与取消。
+4. `SessionStore` + `registry`（D-7）；`PermissionPolicy`（D-6）。
+5. Webview：消息流、思考折叠、工具卡片（标题/状态/可展开输入输出）、审批卡片（允许一次 / 本会话允许 / 拒绝）、用量条、模型与档位选择器、停止按钮、会话列表（树视图 + `/resume` 选择器）。
+6. 斜杠命令客户端实现（第 3.3 节）。
+7. `getDiagnostics` 工具（先走 MCP HTTP，验证通道 ② 最小形态）。
+8. 重载恢复：`workspaceState` 中的 tab↔session 映射 → `session/resume`；在途 prompt 提示"继续"。
+
+**验收标准**
+- 新建会话 → 提问 → 看到消息 + ≥1 个工具卡片 → 审批卡片 → 允许 → 工具结果 → `end_turn`。
+- `Stop` 能取消在途 prompt；取消后可继续发消息。
+- 切换 `model` / `reasoning_effort` 后下一步生效（从配置更新通知确认）。
+- 关闭并重开 VS Code：会话标签页恢复；`session/list` 列出历史；恢复的会话可继续对话。
+- 杀掉 `dsh` 子进程：面板显示"运行时已断开，正在重连（第 n 次）"，重启后自动 `session/resume`。
+- `dsh` 不在 PATH 且未配置：首次激活给出引导（含"去桌面端安装 dsh 命令"与"使用 npx 固定版本"两个按钮）。
+
+**烟测**：`[Smoke] F5 启动 → 新会话 → "总结这个仓库的 package.json" → 消息+工具卡片 → 审批允许 → end_turn；错误路径：kill dsh → 重连提示`。webview 开发页 `webview/dev.html` 用 `layout_audit`（本机已装 dsh-layout-guard）检查溢出/重叠，`layout_assert` 断言消息流容器可滚动、审批卡片在视口内。
+**回归**：`npm test`（node:test）：协议适配用 Phase 0 fixtures 回放；reducer 纯函数测试；PermissionPolicy 幂等测试；RuntimeResolver 用假 PATH。
+**风险/回滚**：功能分支；VSIX 可随时卸载；不改 DSH profile。
+
+### Phase 2 — IDE 集成（5–7 天）
+
+**目标**：Agent 能"看见"并"操作"编辑器：diff 审阅、选区、诊断、打开文件。
+
+**任务**
+1. `IdeMcpServer`（D-8）：回环 Streamable HTTP MCP，Bearer token 存 SecretStorage；`session/new` 时注入。**不强制单连接**——DSH 多会话各自作为 MCP client 连入，这与 Claude Code"单窗口单连接、后来者 `close(4001)` 挤掉先来者"不同。
+2. 工具（对齐 Claude Code 实测工具面）：`getDiagnostics(uri?)`、`getOpenEditors()`（只读；子代理拒绝；受 `attachOpenFile` 门控）、`openDiff(old_file_path, new_file_path, new_file_contents, tab_name)`（D-12）、`close_tab(tab_name)` → `TAB_CLOSED` + 未保存文本、`closeAllDiffTabs()` → `CLOSED_<n>_DIFF_TABS`；路径必须在工作区内。另加一个 Claude Code 没有的 `openFile(uri, range?)` 供"带我到这个文件"。
+3. 上下文附件（D-11）：输入框 @文件 → `resource_link`；活动文件/选区 → `<ide_opened_file>` / `<ide_selection>` 文本附件；粘贴图片 → `session/prompt` 图片块（依赖 Phase 0 验证结果）。
+4. 「Review Session Changes」：基于扩展记录的 `openDiff` 调用 + `git` 扩展 API 生成只读 diff 标签页。
+5. 深链 `vscode://<publisher>.dsh-vscode-acp/open?prompt=&session=`。
+6. 设置页与权限模式（询问 / 本会话允许同类 / 自动，自动模式需显式开启并显示横幅）。
+
+**验收标准**
+- 让 Agent 改一个文件：原生 diff 打开 → Accept → Agent 收到肯定结果并继续；Reject → Agent 收到拒绝并调整。
+- Agent 回答里引用 `src/a.ts` 能点开到编辑器对应行。
+- 选中代码提问时，`getSelection` 返回的文本与编辑器一致。
+- 扩展宿主重启（Developer: Restart Extension Host）后，恢复的会话仍能调用 `getDiagnostics`（验证 D-8）。
+- `openDiff` 点 Reject 或直接关标签：文件未修改，Agent 收到 `DIFF_REJECTED` 并调整；点 Accept：Agent 收到 `FILE_SAVED`。
+- 子代理会话调用 `getOpenEditors` 被拒绝（`permissionDecisionReason` 明确说明）。
+
+**烟测**：`[Smoke] 提示"把 README 第二行改成 X" → diff 标签页 → Accept → Agent 确认`。
+**回归**：Phase 1 全部 + IdeMcpServer 单测（路径越界拒绝、token 校验）。
+**风险/回滚**：MCP server 只监听回环且带 token；端口被占用时回退随机端口并提示"重启后旧会话的 IDE 工具可能失效"。
+
+### Phase 3 — 加固（5 天）
+
+**任务**：契约测试矩阵（`test/contract`：本机对 `0.3.0-rc.3` 与 `latest` 各跑一遍，CI 里可选）；`protocolVersion`/能力不满足时的降级矩阵；日志脱敏；`Show Logs` 命令；环境变量清洗（D-10）；性能（长会话 1k+ 更新的渲染）；打包与签名说明；README / troubleshooting。
+
+**验收**：契约矩阵全绿；相对 Phase 2 基线无新增失败；手动 E2E 清单（新会话 / 恢复 / 审批 / diff / 重载 / 断线 / 升级 dsh）全部通过并附截图或日志。
+**回滚**：标签 `v0.1.0`；VSIX 回退安装。
+
+### Phase 4 — 可选：补齐 ACP 没有的（评估后再定）
+
+| 路线 | 做法 | 代价 |
+| --- | --- | --- |
+| A. 上游贡献（推荐） | 给 `dsh-acp` 提 issue/PR：`session/update` 增加 elicitation（对齐 ACP 的 `session/request_input` 方向）与 changed-files 更新 | 零运行时复杂度；看官方节奏 |
+| B. 伴随 DSH 插件 | 写一个装进 acp profile 的插件，用 `webServer.registerUpgrade` 开回环 WS 旁路转发 `userQuestions`、`workspaceChanges`、`commands` | 要改 profile（需确认）；两套通道要同步 |
+| C. 接受限制 | 不支持提问卡片；需要时切到桌面端继续同一会话 | 零成本 |
+
+---
+
+## 6. 测试策略
+
+| 层 | 内容 | 工具 |
+| --- | --- | --- |
+| 单元 | 协议适配（fixtures 回放）、reducer、PermissionPolicy 幂等、RuntimeResolver、patch 生成、路径校验 | `node --test` |
+| 集成 | 假 ACP agent（`test/integration/fake-agent.mjs`）测 ProcessManager：退出重连退避、stdout 污染隔离、stdin EOF 收尾 | `node --test` + 子进程 |
+| 契约 | 对固定 `dsh` 版本跑 `spike/acp-probe` 的断言版；本机执行（需 `DEEPSEEK_API_KEY`），CI 可选 | `node:test` + 真实 dsh |
+| UI | webview 开发页 mock 消息 → `layout_audit` + `layout_assert`（滚动、卡片在视口内、无溢出） | dsh-layout-guard |
+| 端到端 | 每阶段烟测 + 手动清单 | F5 / VSIX |
+
+反作弊约束：不 skip、不放宽断言；flaky 用例重跑一次记录证据。
+
+---
+
+## 7. 风险清单
+
+| 风险 | 概率/影响 | 缓解 |
+| --- | --- | --- |
+| `dsh-acp` 仍是 `0.0.1-rc.1`，automation-only，方法可能变 | 高/中 | D-3 特性探测；契约测试；固定版本区间；不满足时横幅而非崩溃 |
+| 没有 token 级流式 → 体感"卡" | 确定/中 | 工作中指示器 + 思考/工具更新；向官方提 issue |
+| `acp` profile 不带用户插件 → Agent 能力弱于桌面端 | 中/高 | Phase 0 验证 `--patch`；不行则文档说明并给"添加插件"指引 |
+| 单写者：恢复活动会话被拒 | 确定/低 | 明确提示 + 跳转桌面端关闭；不做强制接管 |
+| MCP URL 失效（扩展宿主重启） | 中/中 | D-8 固定端口 + 持久 token；Phase 2 验收覆盖 |
+| `dsh` 未安装（macOS 桌面版默认） | 确定/中 | 首次激活引导 + npx 兜底 + 清晰错误 |
+| stdout 污染毁掉传输 | 低/高 | D-9 隔离 + 计数告警 |
+| `ELECTRON_RUN_AS_NODE` / `VSCODE_*` 泄漏到子进程，spawn 的 dsh 或 npx 行为异常 | 中/中 | D-13 环境清洗（Claude Code 扩展同样处理） |
+| ACP SDK 版本错位（dsh-acp 依赖 0.25.1，最新 2.15.0） | 中/中 | 以 `protocolVersion` 判兼容；契约矩阵同时覆盖两个 SDK 大版本 |
+| 安全：MCP server 暴露 / 工具参数越界 | 低/高 | 回环 + token；路径必须在工作区内；不提供任意命令执行 |
+
+---
+
+## 8. 时间估算（单人）
+
+| 阶段 | 工作日 | 累计 |
+| --- | --- | --- |
+| Phase 0 Spike | 2 | 2 |
+| Phase 1 MVP | 8–10 | 10–12 |
+| Phase 2 IDE 集成 | 5–7 | 15–19 |
+| Phase 3 加固 | 5 | 20–24 |
+
+约 4–5 周到可用 v0.1.0。Phase 0 结束后按实际报文重估 Phase 1。
+
+---
+
+## 9. 与 Claude Code 的差距与追平路径
+
+| 维度 | Claude Code | 本方案 | 追平方式 |
+| --- | --- | --- | --- |
+| 运行时归属 | 扩展自带二进制 | 依赖用户装 `dsh` / npx | 后续可学 skymecode 随包带固定版本（平台 VSIX） |
+| 流式 | token 级 | 已提交消息级 | 等官方 ACP 投影 `assistant/chunk` |
+| 提问卡片 | 有 | 无 | Phase 4-A 上游贡献 |
+| 权限模式 | 服务端模式 + 客户端规则 | 客户端策略（基于 ACP 的 allow/reject） | 等价可用 |
+| 会话恢复 | transcript + 锁 + 宽限 | 持久化 + resume（无重放） | 等价；缺"强制接管" |
+| IDE 通道 | 锁文件配对，任何 CLI 可接 | `session/new` 注入，无需锁文件 | 更简单；终端 `dsh` 要用 IDE 工具需 Phase 4 另做锁文件 |
+| 上下文注入 | 随消息附件（`<ide_selection>` / `<ide_opened_file>` XML），不走工具 | 同样走附件（D-11） | 等价 |
+| IDE 工具面 | 注册 7 个，模型可见 2 个（CLI 过滤） | 5 个窄工具全部可见 | DSH 侧可用 permission 规则收窄 |
+| 单连接策略 | 单窗口单连接，后来者 `close(4001)` 挤掉 | 多会话多连接并存 | 有意差异：DSH 多会话复用同一 MCP server |
+| 版本错位 | 无私有版本号，靠 MCP `initialize` + `tools/list` 动态发现 | 靠 ACP `initialize` + 特性探测（D-3） | 等价 |
+| 工程成熟度 | 专职团队一年多 | 个人项目 | 分阶段验收 + 契约测试 |
+
+### 9.1 逆向报告带来的 5 处修正（已回写到上文）
+
+1. **删掉 `getSelection` / `getOpenFiles` 工具**：Claude Code 实测没有这两个工具，选区与活动文件是随每条消息下发的 XML 附件 → D-11、§3.1、§4、Phase 2。
+2. **`openDiff` 的返回协议照搬**：`FILE_SAVED` / `DIFF_REJECTED` 两段 text，拒绝不落盘 → D-12、Phase 2 验收。
+3. **不强制单连接**：Claude Code 单窗口只允许一个 CLI 连接；DSH 一条 ACP 连接多会话，各会话是独立 MCP client，必须并存 → Phase 2 任务 1。
+4. **端口复用而非每次随机**：Claude Code 优先复用上次的 `CLAUDE_CODE_SSE_PORT`，失败才换端口并提示 → D-8。
+5. **spawn 环境清洗**：删 `ELECTRON_RUN_AS_NODE` / `VSCODE_*`；日志对 KEY/TOKEN/SECRET/PASSWORD/CREDENTIAL 脱敏 → D-13、§7。
+
+---
+
+## 10. 下一步：需要你拍板的 6 项
+
+| # | 决策 | 推荐 |
+| --- | --- | --- |
+| D-1 | 工具链：ESM JavaScript + `node --test`（跟 workspace 惯例）vs TypeScript | **ESM JS**；SDK 自带类型，JSDoc 补注释 |
+| D-2 | 运行时来源：先在桌面端装 `dsh` 命令，扩展按 设置 > PATH > npx 固定版本 解析 | **同意**；npx 固定到 `0.3.0-rc.3` 直到契约测试覆盖更多版本 |
+| D-3 | 共享 `~/.dsh`（同一批凭据/会话） | **同意**；acp profile 的插件范围以 Phase 0 结论为准 |
+| D-4 | 新建 `dsh-vscode-acp/` 并初始化独立 git 仓库（MIT，GitHub `RichardDou0607/dsh-vscode-acp`） | **同意后我再 `git init`**；不碰 workspace 其他目录 |
+| D-5 | Webview 用 Preact（体积小）还是 React（生态大） | **Preact** |
+| D-6 | 发布：仅本地 VSIX，不上 Marketplace、不推送远端 | **同意**；推送/建 PR 另行确认 |
+
+拍板后我从 Phase 0 的 `spike/acp-probe.mjs` 开始，先把 12 个方法打一遍并把【spike 验证】全部变成结论，再进 Phase 1。
+
+---
+
+## 附：依据来源
+
+- 官方 ACP 包 README（方法表、限制、配置字段）：https://github.com/deepseek-ai/deepseek-harness/blob/HEAD/packages/acp/acp/README.md
+- 官方 ACP 客户端参考实现：https://github.com/deepseek-ai/deepseek-harness/blob/HEAD/packages/subagent/subagent-acp/README.md
+- `@deepseek-ai/dsh-acp` npm 元数据（0.0.1-rc.1，依赖 `@agentclientprotocol/sdk` 0.25.1，BSD-3-Clause）：https://registry.npmjs.org/@deepseek-ai/dsh-acp/latest
+- ACP TypeScript SDK（2.15.0，`client()`/`connectWith`/`methods.*`，protocolVersion 1）：https://github.com/agentclientprotocol/typescript-sdk
+- ACP 协议仓库（当前稳定协议版本 1）：https://github.com/zed-industries/agent-client-protocol
+- rc.2 时代的边界手册（已过时，仅对照"当时不支持什么"）：https://github.com/sandbaseai/deepseek-harness-handbook/blob/main/docs/en/integrations/acp-editor-boundary.md
+- Claude Code 官方：VS Code 设置与 IDE MCP server 安全模型 https://code.claude.com/docs/en/vs-code-settings.md ；重载续跑 https://code.claude.com/docs/en/vs-code-guide#continue-conversations-after-a-reload ；单写者 https://code.claude.com/docs/en/vs-code-troubleshooting#the-conversation-is-still-open-somewhere-else ；Agent SDK `reinitialize` 幂等 https://code.claude.com/docs/en/agent-sdk/typescript#methods
+- 本机实测：`~/.claude/ide/32173.lock` 格式；`command -v dsh` → 127；DSH 内核 `Runtime.getVersion` → `0.3.0-rc.3`；`cordis_inspect` 的 `sessionController`/`userQuestions`/`workspaceChanges`/`webServer`/`connection` 签名

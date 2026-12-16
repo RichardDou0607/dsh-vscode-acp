@@ -1,0 +1,7 @@
+node_modules/
+package-lock.json
+*.vsix
+*.log
+.DS_Store
+spike/fixtures/raw/
+spike/workspace/
