@@ -1,0 +1,559 @@
+{
+  "suite": "full",
+  "dshVersion": "0.3.0-rc.3",
+  "protocolVersion": 1,
+  "permission": "allow",
+  "startedAt": "2026-12-16T14:34:54.541Z",
+  "steps": [
+    {
+      "name": "initialize",
+      "ok": true,
+      "ms": 377
+    },
+    {
+      "name": "session/list (baseline, no sessions yet)",
+      "ok": true,
+      "ms": 46,
+      "detail": {
+        "count": 1
+      }
+    },
+    {
+      "name": "session/new",
+      "ok": true,
+      "ms": 237
+    },
+    {
+      "name": "session/set_config_option (reasoning_effort → low)",
+      "ok": true,
+      "ms": 3
+    },
+    {
+      "name": "prompt A: read package.json (tool call, no permission expected)",
+      "ok": true,
+      "ms": 1193,
+      "detail": {
+        "stopReason": "end_turn",
+        "wallMs": 1193,
+        "firstUpdateAfterMs": 1193,
+        "updates": 5,
+        "kinds": {
+          "usage_update": 2,
+          "tool_call": 1,
+          "tool_call_update": 1,
+          "agent_message_chunk": 1
+        }
+      }
+    },
+    {
+      "name": "prompt B: run `echo` (permission expected?)",
+      "ok": true,
+      "ms": 3030,
+      "detail": {
+        "stopReason": "end_turn",
+        "wallMs": 3030,
+        "firstUpdateAfterMs": 3030,
+        "updates": 5,
+        "kinds": {
+          "usage_update": 2,
+          "tool_call": 1,
+          "tool_call_update": 1,
+          "agent_message_chunk": 1
+        }
+      }
+    },
+    {
+      "name": "prompt C: cancel mid-turn (single short turn — may finish first)",
+      "ok": true,
+      "ms": 967,
+      "detail": {
+        "stopReason": "end_turn",
+        "cancelSentAfterMs": 966,
+        "updates": 3,
+        "kinds": {
+          "agent_thought_chunk": 1,
+          "agent_message_chunk": 1,
+          "usage_update": 1
+        }
+      }
+    },
+    {
+      "name": "session/list while session is ACTIVE in this process",
+      "ok": true,
+      "ms": 20,
+      "detail": {
+        "count": 1,
+        "activeSessionListed": false
+      }
+    },
+    {
+      "name": "session/close",
+      "ok": true,
+      "ms": 3
+    },
+    {
+      "name": "session/list after close",
+      "ok": true,
+      "ms": 15,
+      "detail": {
+        "count": 2,
+        "listed": true,
+        "entryKeys": [
+          "cwd",
+          "sessionId"
+        ],
+        "entry": {
+          "sessionId": "53319e72-2455-449d-8f40-a554fd618ae0",
+          "cwd": "~/Desktop/插件工厂/dsh-vscode-acp/spike/workspace"
+        }
+      }
+    },
+    {
+      "name": "session/resume (inactive, same process)",
+      "ok": true,
+      "ms": 17
+    },
+    {
+      "name": "prompt D after resume: reply ok",
+      "ok": true,
+      "ms": 1043,
+      "detail": {
+        "stopReason": "end_turn",
+        "wallMs": 1043,
+        "firstUpdateAfterMs": 1043,
+        "updates": 2,
+        "kinds": {
+          "agent_message_chunk": 1,
+          "usage_update": 1
+        }
+      }
+    },
+    {
+      "name": "session/close (final, #1)",
+      "ok": true,
+      "ms": 10
+    },
+    {
+      "name": "#2 initialize",
+      "ok": true,
+      "ms": 389
+    },
+    {
+      "name": "#2 session/list (persisted across restart?)",
+      "ok": true,
+      "ms": 46,
+      "detail": {
+        "count": 2,
+        "persisted": true
+      }
+    },
+    {
+      "name": "#2 session/resume",
+      "ok": true,
+      "ms": 817
+    },
+    {
+      "name": "#3 initialize",
+      "ok": true,
+      "ms": 420
+    },
+    {
+      "name": "#3 session/list while held by #2",
+      "ok": true,
+      "ms": 48,
+      "detail": {
+        "count": 2,
+        "listed": true
+      }
+    },
+    {
+      "name": "#3 session/resume while held (refusal expected)",
+      "ok": true,
+      "ms": 5,
+      "detail": {
+        "refused": true,
+        "error": {
+          "code": -32603,
+          "message": "Internal error",
+          "data": {
+            "details": "session \"53319e72-2455-449d-8f40-a554fd618ae0\" is already owned by an active write handle"
+          }
+        }
+      }
+    },
+    {
+      "name": "#2 session/close",
+      "ok": true,
+      "ms": 2
+    }
+  ],
+  "updates": {
+    "53319e72-2455-449d-8f40-a554fd618ae0": [
+      {
+        "t": "1340ms",
+        "kind": "usage_update",
+        "keys": [
+          "sessionUpdate",
+          "size",
+          "used"
+        ],
+        "preview": "{\"used\":7282,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+      },
+      {
+        "t": "1340ms",
+        "kind": "tool_call",
+        "keys": [
+          "kind",
+          "rawInput",
+          "sessionUpdate",
+          "status",
+          "title",
+          "toolCallId"
+        ],
+        "toolCallId": "call_00_ET_IioFxmfhiUUzADYsd4cZ8698",
+        "title": "read",
+        "toolKind": "other",
+        "status": "in_progress",
+        "hasRawInput": true,
+        "contentPreview": "null"
+      },
+      {
+        "t": "1343ms",
+        "kind": "tool_call_update",
+        "keys": [
+          "content",
+          "sessionUpdate",
+          "status",
+          "toolCallId"
+        ],
+        "toolCallId": "call_00_ET_IioFxmfhiUUzADYsd4cZ8698",
+        "status": "completed",
+        "hasRawInput": false,
+        "contentPreview": "[{\"content\":{\"text\":\"<path>~/Desktop/插件工厂/dsh-vscode-acp/spike/workspace/package.json</path>\\n<type>fil"
+      },
+      {
+        "t": "2040ms",
+        "kind": "agent_message_chunk",
+        "keys": [
+          "content",
+          "messageId",
+          "sessionUpdate"
+        ],
+        "messageId": "3acad568-b51a-4138-99a8-f4555b224b1b",
+        "textLength": 48,
+        "preview": "package.json 的 name 字段值为 `dsh-vscode-acp-probe`。"
+      },
+      {
+        "t": "2041ms",
+        "kind": "usage_update",
+        "keys": [
+          "sessionUpdate",
+          "size",
+          "used"
+        ],
+        "preview": "{\"used\":7397,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+      },
+      {
+        "t": "3271ms",
+        "kind": "usage_update",
+        "keys": [
+          "sessionUpdate",
+          "size",
+          "used"
+        ],
+        "preview": "{\"used\":7446,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+      },
+      {
+        "t": "3271ms",
+        "kind": "tool_call",
+        "keys": [
+          "kind",
+          "rawInput",
+          "sessionUpdate",
+          "status",
+          "title",
+          "toolCallId"
+        ],
+        "toolCallId": "call_00_ET_uzUFeM8Rjnq4jOWlqkW84613",
+        "title": "bash",
+        "toolKind": "other",
+        "status": "in_progress",
+        "hasRawInput": true,
+        "contentPreview": "null"
+      },
+      {
+        "t": "3304ms",
+        "kind": "tool_call_update",
+        "keys": [
+          "content",
+          "sessionUpdate",
+          "status",
+          "toolCallId"
+        ],
+        "toolCallId": "call_00_ET_uzUFeM8Rjnq4jOWlqkW84613",
+        "status": "completed",
+        "hasRawInput": false,
+        "contentPreview": "[{\"content\":{\"text\":\"acp-probe-ok\\n\",\"type\":\"text\"},\"type\":\"content\"}]"
+      },
+      {
+        "t": "5070ms",
+        "kind": "agent_message_chunk",
+        "keys": [
+          "content",
+          "messageId",
+          "sessionUpdate"
+        ],
+        "messageId": "f92123e6-deb0-4232-8100-45e208a1869a",
+        "textLength": 20,
+        "preview": "命令输出为：`acp-probe-ok`"
+      },
+      {
+        "t": "5071ms",
+        "kind": "usage_update",
+        "keys": [
+          "sessionUpdate",
+          "size",
+          "used"
+        ],
+        "preview": "{\"used\":7475,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+      },
+      {
+        "t": "6033ms",
+        "kind": "agent_thought_chunk",
+        "keys": [
+          "content",
+          "messageId",
+          "sessionUpdate"
+        ],
+        "messageId": "b483f11a-73b6-44fb-a5ec-e44df1fee78a",
+        "textLength": 88,
+        "preview": "Need output 1^2 through 80^2 each on own line, no explanation. Let me compute ca"
+      },
+      {
+        "t": "6034ms",
+        "kind": "agent_message_chunk",
+        "keys": [
+          "content",
+          "messageId",
+          "sessionUpdate"
+        ],
+        "messageId": "b483f11a-73b6-44fb-a5ec-e44df1fee78a",
+        "textLength": 356,
+        "preview": "1 4 9 16 25 36 49 64 81 100 121 144 169 196 225 256 289 324 361 400 441 484 529 "
+      },
+      {
+        "t": "6034ms",
+        "kind": "usage_update",
+        "keys": [
+          "sessionUpdate",
+          "size",
+          "used"
+        ],
+        "preview": "{\"used\":7666,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+      },
+      {
+        "t": "7136ms",
+        "kind": "agent_message_chunk",
+        "keys": [
+          "content",
+          "messageId",
+          "sessionUpdate"
+        ],
+        "messageId": "77aa7055-5df5-40e8-94f0-99dcb9f641a0",
+        "textLength": 2,
+        "preview": "ok"
+      },
+      {
+        "t": "7137ms",
+        "kind": "usage_update",
+        "keys": [
+          "sessionUpdate",
+          "size",
+          "used"
+        ],
+        "preview": "{\"used\":7678,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+      }
+    ]
+  },
+  "permissions": [],
+  "initialize": {
+    "protocolVersion": 1,
+    "agentInfo": {
+      "name": "deepseek-harness-acp",
+      "version": "0.0.1"
+    },
+    "agentCapabilities": {
+      "mcpCapabilities": {
+        "http": true
+      },
+      "promptCapabilities": {
+        "image": false,
+        "audio": false,
+        "embeddedContext": false
+      },
+      "sessionCapabilities": {
+        "close": {},
+        "list": {},
+        "resume": {}
+      }
+    },
+    "authMethods": []
+  },
+  "session": {
+    "sessionId": "53319e72-2455-449d-8f40-a554fd618ae0",
+    "configOptions": [
+      {
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "type": "select",
+        "currentValue": "[\"deepseek-official\",\"deepseek-v4-flash\"]",
+        "options": [
+          {
+            "group": "deepseek-official",
+            "name": "DeepSeek API",
+            "options": [
+              {
+                "value": "[\"deepseek-official\",\"deepseek-v4-flash\"]",
+                "name": "deepseek-v4-flash"
+              },
+              {
+                "value": "[\"deepseek-official\",\"deepseek-flash\"]",
+                "name": "DeepSeek-V4.1-Flash"
+              },
+              {
+                "value": "[\"deepseek-official\",\"deepseek-v4-pro\"]",
+                "name": "DeepSeek-V4-Pro",
+                "description": "Stronger agentic coding, knowledge, and difficult reasoning; suited to complex or quality-critical tasks at higher cost."
+              }
+            ]
+          },
+          {
+            "group": "deepseek-account",
+            "name": "DeepSeek Account",
+            "options": [
+              {
+                "value": "[\"deepseek-account\",\"deepseek-flash\"]",
+                "name": "DeepSeek-V4.1-Flash"
+              },
+              {
+                "value": "[\"deepseek-account\",\"deepseek-v4-pro\"]",
+                "name": "DeepSeek-V4-Pro",
+                "description": "Stronger agentic coding, knowledge, and difficult reasoning; suited to complex or quality-critical tasks at higher cost."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "reasoning_effort",
+        "name": "Reasoning effort",
+        "category": "thought_level",
+        "type": "select",
+        "currentValue": "high",
+        "options": [
+          {
+            "value": "off",
+            "name": "Off",
+            "description": "Use for simple tasks that do not need reasoning."
+          },
+          {
+            "value": "low",
+            "name": "Low",
+            "description": "Prefer for routine or latency-sensitive tasks."
+          },
+          {
+            "value": "high",
+            "name": "High",
+            "description": "The default balance for most tasks."
+          },
+          {
+            "value": "max",
+            "name": "Max",
+            "description": "Reserve for the hardest quality-first tasks."
+          }
+        ]
+      }
+    ],
+    "responseKeys": [
+      "configOptions",
+      "sessionId"
+    ]
+  },
+  "listWhileActive": {
+    "count": 1,
+    "activeSessionListed": false
+  },
+  "listAfterClose": {
+    "count": 2,
+    "listed": true,
+    "entryKeys": [
+      "cwd",
+      "sessionId"
+    ],
+    "entry": {
+      "sessionId": "53319e72-2455-449d-8f40-a554fd618ae0",
+      "cwd": "~/Desktop/插件工厂/dsh-vscode-acp/spike/workspace"
+    }
+  },
+  "eof": {
+    "exited": true,
+    "after": "66ms",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "at": "7033ms"
+    },
+    "nonJsonLines": 0,
+    "stderrTail": [
+      "[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)",
+      "[llm-deepseek-account] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)"
+    ]
+  },
+  "listAfterRestart": {
+    "count": 2,
+    "persisted": true
+  },
+  "singleWriter": {
+    "listWhileHeld": {
+      "count": 2,
+      "listed": true
+    },
+    "refused": true,
+    "error": {
+      "code": -32603,
+      "message": "Internal error",
+      "data": {
+        "details": "session \"53319e72-2455-449d-8f40-a554fd618ae0\" is already owned by an active write handle"
+      }
+    }
+  },
+  "eof3": {
+    "exited": true,
+    "after": "17ms",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "at": "493ms"
+    },
+    "nonJsonLines": 0,
+    "stderrTail": [
+      ""
+    ]
+  },
+  "eof2": {
+    "exited": true,
+    "after": "29ms",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "at": "1779ms"
+    },
+    "nonJsonLines": 0,
+    "stderrTail": [
+      "[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)",
+      "[llm-deepseek-account] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)"
+    ]
+  },
+  "finishedAt": "2026-12-16T14:35:03.354Z"
+}

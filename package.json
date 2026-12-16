@@ -10,9 +10,14 @@
   },
   "scripts": {
     "spike": "node spike/acp-probe.mjs",
-    "test": "node --test test/"
+    "test": "node --test"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^2.15.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.5.0",
+    "zod": "^4.6.7"
   }
 }
