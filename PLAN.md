@@ -203,7 +203,7 @@ dsh-vscode-acp/
 
 **烟测**（已跑）：`[Smoke] cmd=node spike/acp-probe.mjs exit=0；20/20` · `[Smoke] cmd=node spike/acp-probe-edge.mjs exit=0；6/6` · `[Smoke] cmd=node spike/acp-probe-patch-mcp.mjs exit=0；9/9`。
 
-**遗留**：用户插件进不了 `acp` profile → §10 D-7 待拍板。
+**遗留**：用户插件进不了 `acp` profile → §10 D-7 **已拍板：暂不派生 profile，VS Code 里的 Agent 先用出厂工具栈**；以后要做时执行 `dsh --profile vscode --from-default-profile acp` + `dsh plugin --profile vscode add <bundle>`，扩展改启动 `--profile vscode` 即可（RuntimeResolver 已为此预留"profile 名"设置项）。
 
 ### Phase 1 — MVP 扩展（8–10 天）
 
@@ -353,9 +353,9 @@ dsh-vscode-acp/
 | D-4 | 新建 `dsh-vscode-acp/` 并初始化独立 git 仓库（MIT，GitHub `RichardDou0607/dsh-vscode-acp`） | **同意后我再 `git init`**；不碰 workspace 其他目录 |
 | D-5 | Webview 用 Preact（体积小）还是 React（生态大） | **Preact** |
 | D-6 | 发布：仅本地 VSIX，不上 Marketplace、不推送远端 | **同意**；推送/建 PR 另行确认 |
-| D-7 | **新增**：从 `acp` 模板派生专用 profile `vscode`（`dsh --profile vscode --from-default-profile acp`），用 `dsh plugin --profile vscode add <bundle>` 装入你要的插件，扩展改启动 `dsh --profile vscode` | **建议做**：只新增 `~/.dsh/profiles/vscode/`，不碰 desktop / web，删目录即回滚。默认装哪些由你勾选（候选：gold-oracle、developer-mode、team-model、usage-meter） |
+| D-7 | **新增**：从 `acp` 模板派生专用 profile `vscode` 并装入插件，扩展改启动 `dsh --profile vscode` | **已拍板（2026-12-16）：暂不做，先用出厂工具栈**；扩展设置里保留 `dshAcp.profile`（默认 `acp`），将来派生了 profile 改一个值即可切换 |
 
-Phase 0 已完成；拍板 D-7 后进入 Phase 1（扩展脚手架）。
+Phase 0 已完成，D-1～D-7 全部拍板；下一步 Phase 1（扩展脚手架）。
 
 ---
 
