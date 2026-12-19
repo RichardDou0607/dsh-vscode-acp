@@ -1,0 +1,23 @@
+<!doctype html>
+<!--
+  VS Code webview shell. The extension host substitutes every {{PLACEHOLDER}}
+  (src/webview/bridge.js): CSP source, per-load nonce, and webview URIs for the
+  bundle and the stylesheet. Nothing may be referenced by relative path here.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src 'nonce-{{Nonce}}'; font-src {{CSP_SOURCE}}; img-src {{CSP_SOURCE}} https:;"
+    />
+    <link rel="stylesheet" href="{{CSS_URI}}" />
+    <title>DSH</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>The DSH chat view needs JavaScript enabled.</noscript>
+    <script type="module" src="{{JS_URI}}" nonce="{{Nonce}}"></script>
+  </body>
+</html>

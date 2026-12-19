@@ -1,0 +1,62 @@
+import { useEffect, useRef } from 'preact/hooks'
+
+/**
+ * Compact themed `<select>` for one `configOption` (`model` / `reasoning_effort`).
+ * Native on purpose: keyboard, screen-reader and long-label handling come for free.
+ * `openNonce` bumps when a `/model` or `/effort` command asks the dropdown to open.
+ */
+export default function Picker({ option, value, onPick, openNonce = 0 }) {
+  const ref = useRef(null)
+
+  useEffect(() => {
+    if (!openNonce) return
+    const el = ref.current
+    if (!el) return
+    try {
+      el.showPicker?.()
+    } catch {
+      el.focus() // no transient user activation (e.g. automation) — at least focus it
+    }
+  }, [openNonce])
+
+  if (!option) return null
+  const options = Array.isArray(option.options) ? option.options : []
+  const known = options.some((o) => o.value === value)
+  const groups = []
+  for (const o of options) {
+    const name = o.groupName ?? o.group ?? ''
+    const last = groups[groups.length - 1]
+    if (last && last.name === name) last.items.push(o)
+    else groups.push({ name, items: [o] })
+  }
+
+  return (
+    <label class="picker" title={option.name}>
+      <span class="picker-label">{option.name}</span>
+      <select ref={ref} value={known ? value : ''} onChange={(e) => onPick(e.currentTarget.value)} aria-label={option.name}>
+        {!known && (
+          <option value="" disabled>
+            {value ?? '—'}
+          </option>
+        )}
+        {groups.map((g, i) =>
+          g.name ? (
+            <optgroup key={i} label={g.name}>
+              {g.items.map(renderOption)}
+            </optgroup>
+          ) : (
+            g.items.map(renderOption)
+          ),
+        )}
+      </select>
+    </label>
+  )
+}
+
+function renderOption(o) {
+  return (
+    <option key={o.value} value={o.value} title={o.description}>
+      {o.name || o.value}
+    </option>
+  )
+}

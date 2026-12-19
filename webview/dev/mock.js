@@ -1,0 +1,445 @@
+/**
+ * Mock extension host for dev.html (never bundled: index.html does not load it).
+ *
+ * Installs `window.__DSH_MOCK__` and a fake `acquireVsCodeApi` BEFORE the webview
+ * bundle runs, answers `ready` with canned traffic (snapshot with two tabs, runtime,
+ * sessions, toast) and echoes the webview's messages with believable state changes.
+ * Every posted message is appended to <pre id="mock-log">.
+ */
+(() => {
+  'use strict'
+
+  const $ = (id) => document.getElementById(id)
+  const logEl = $('mock-log')
+  const frame = $('dev-frame')
+  const lines = []
+  /** Captured page errors so layout assertions can prove the UI booted cleanly. */
+  const errors = []
+  window.addEventListener('error', (e) => errors.push(String(e.message || e.error || e)))
+  window.addEventListener('unhandledrejection', (e) => errors.push(`unhandledrejection: ${String(e.reason)}`))
+
+  const record = (dir, msg) => {
+    lines.push(`${dir} ${JSON.stringify(msg)}`)
+    if (lines.length > 300) lines.shift()
+    if (logEl) logEl.textContent = lines.join('\n') + '\n'
+  }
+
+  // ---------------------------------------------------------------------------
+  // Canned state (shapes: docs/webview-protocol.md)
+  // ---------------------------------------------------------------------------
+  const CWD = '/Users/richard_dou/Desktop/插件工厂/dsh-vscode-acp'
+  const CONFIG_OPTIONS = [
+    {
+      id: 'model',
+      name: 'Model',
+      currentValue: 'deepseek-chat',
+      options: [
+        { value: 'deepseek-chat', name: 'DeepSeek V3.2 (chat)', groupName: 'DeepSeek' },
+        { value: 'deepseek-reasoner', name: 'DeepSeek R1 (reasoner)', groupName: 'DeepSeek' },
+        { value: 'dsh-agent', name: 'DSH Agent (profile default)', groupName: 'DSH' },
+      ],
+    },
+    {
+      id: 'reasoning_effort',
+      name: 'Reasoning effort',
+      currentValue: 'high',
+      options: [
+        { value: 'low', name: 'low', description: 'Fast answers' },
+        { value: 'high', name: 'high', description: 'More thinking' },
+      ],
+    },
+  ]
+  const config = (model, effort) => ({ options: CONFIG_OPTIONS, model, effort })
+  const usage = (used, size = 200000) => ({ used, size })
+
+  const STREAMING_TAB = {
+    tabId: 'tab-1',
+    sessionId: 'sess-1',
+    title: 'Build the webview',
+    cwd: CWD,
+    status: 'streaming',
+    items: [
+      {
+        kind: 'user',
+        id: 'u-1',
+        text: 'Build the Preact chat webview described in docs/webview-protocol.md. Keep every color on VS Code theme variables.',
+      },
+      {
+        kind: 'thought',
+        id: 'th-1',
+        messageId: 'm-1',
+        text: 'The protocol is state, not deltas, so the UI needs a tiny reducer that replaces tabs wholesale and keeps drafts by tabId.\nThen: App layout, Message/Thought/ToolCard/PermissionCard, UsageBar, Picker, Tabs, Banner, SessionPicker.\nThe composer must stay pinned while the stream scrolls.',
+        partial: false,
+      },
+      {
+        kind: 'tool',
+        id: 'tool-1',
+        toolCallId: 'call-1',
+        title: 'Read file docs/webview-protocol.md',
+        status: 'completed',
+        input: '{"path":"docs/webview-protocol.md"}',
+        output: [
+          '## Webview ⇄ extension-host protocol',
+          '',
+          'Single source of truth for the postMessage contract between the Preact chat UI',
+          '(`webview/`) and the extension host (`src/webview/bridge.js`).',
+          'Messages are **state, not deltas**: the UI renders `tab` objects as given…',
+        ],
+        cancelled: false,
+      },
+      {
+        kind: 'tool',
+        id: 'tool-2',
+        toolCallId: 'call-2',
+        title: 'Grep: acquireVsCodeApi (webview/)',
+        status: 'in_progress',
+        input: '{"pattern":"acquireVsCodeApi","path":"webview"}',
+        output: [],
+        cancelled: false,
+      },
+      {
+        kind: 'assistant',
+        id: 'a-1',
+        messageId: 'm-2',
+        text: "Here's the layout I'm going with:\n\n1. **Runtime banner** — only when `runtime.banner` is non-null.\n2. **Tab strip** — rendered when there is more than one tab (docs/webview-protocol.md:37).\n3. **Stream** — the one flex child that scrolls; the composer stays pinned.\n\n```jsx\n<App>\n  <Banner />\n  <Tabs />\n  <Stream />\n  <Composer />\n</App>\n",
+        partial: true,
+      },
+    ],
+    permissions: [],
+    usage: usage(148000),
+    config: config('deepseek-reasoner', 'high'),
+    error: null,
+    lastStopReason: null,
+    notice: 'Session resumed. Earlier messages are not replayed by ACP.',
+  }
+
+  const PERMISSION = {
+    requestId: 'req-1',
+    toolCallId: 'call-7',
+    title: 'Bash: rm -rf spike/tmp',
+    input: JSON.stringify({ command: 'rm -rf spike/tmp', cwd: CWD }, null, 2),
+    options: [
+      { optionId: 'allow_once', kind: 'allow_once', name: 'Allow once' },
+      { optionId: 'reject_once', kind: 'reject_once', name: 'Reject' },
+    ],
+  }
+
+  const PERMISSION_TAB = {
+    tabId: 'tab-2',
+    sessionId: 'sess-2',
+    title: 'Clean up the spike workspace',
+    cwd: CWD,
+    status: 'awaiting_permission',
+    items: [
+      {
+        kind: 'user',
+        id: 'u-2',
+        text: 'Summarize what the Phase 0 spike proved, then remove the scratch workspace under spike/tmp.',
+      },
+      {
+        kind: 'thought',
+        id: 'th-2',
+        messageId: 'm-3',
+        text: 'Two steps: summarize spike/REPORT.md, then delete spike/tmp. Read the report first and check what is inside before deleting anything.',
+        partial: false,
+      },
+      {
+        kind: 'tool',
+        id: 'tool-3',
+        toolCallId: 'call-3',
+        title: 'Read file spike/REPORT.md',
+        status: 'completed',
+        input: '{"path":"spike/REPORT.md"}',
+        output: [
+          '# ACP probe report',
+          '',
+          '| probe | steps | result |',
+          '| --- | --- | --- |',
+          '| full | 20 | 20/20 |',
+          '| edge | 6 | 6/6 |',
+          '| patch-mcp | 9 | 9/9 |',
+        ],
+        cancelled: false,
+      },
+      {
+        kind: 'assistant',
+        id: 'a-2',
+        messageId: 'm-4',
+        text: 'The spike proved the whole loop against **dsh 0.3.0-rc.4**:\n\n- `initialize` negotiates protocol 1 and advertises `session/list`, `resume` and `close` (src/shared/protocol.js:5).\n- stdout stays clean: zero non-JSON lines across every process.\n- Cancelling a multi-step turn yields `stopReason: "cancelled"` and the aborted tool shows as **cancelled**, not failed.\n\nDocs: [ACP spec](https://agentclientprotocol.com) and the local notes in PLAN.md:119.\n\nNext I\'ll check what is in `spike/tmp` before removing it.',
+        partial: false,
+      },
+      {
+        kind: 'user',
+        id: 'u-3',
+        text: 'Good. Delete spike/tmp — it only holds probe scratch files. Then summarize the protocol in one paragraph.',
+      },
+      {
+        kind: 'tool',
+        id: 'tool-4',
+        toolCallId: 'call-5',
+        title: 'Bash: npm run contract',
+        status: 'failed',
+        input: '{"command":"npm run contract"}',
+        output: ['Error: tool call aborted'],
+        cancelled: true,
+      },
+      {
+        kind: 'tool',
+        id: 'tool-5',
+        toolCallId: 'call-7',
+        title: 'Bash: rm -rf spike/tmp',
+        status: 'in_progress',
+        input: '{"command":"rm -rf spike/tmp"}',
+        output: [],
+        cancelled: false,
+      },
+    ],
+    permissions: [PERMISSION],
+    usage: usage(84000),
+    config: config('deepseek-chat', 'low'),
+    error: null,
+    lastStopReason: 'end_turn',
+    notice: 'Reconnected.',
+  }
+
+  const tabs = [STREAMING_TAB, PERMISSION_TAB]
+  let activeTabId = 'tab-2'
+  let runtime = { state: 'ready', attempt: 0, version: '0.3.0-rc.4', source: 'desktop', banner: null }
+  const sessions = [
+    { sessionId: 'sess-1', cwd: CWD, title: 'Build the webview', open: true },
+    { sessionId: 'sess-9a', cwd: CWD, title: 'Why does session/list omit the active session?', open: false },
+    { sessionId: 'sess-7c', cwd: '/Users/richard_dou/Projects/other', title: 'Add the IDE MCP server', open: false },
+  ]
+  const settings = { permissionMode: 'ask', attachOpenFile: true, attachSelection: true }
+
+  // ---------------------------------------------------------------------------
+  // Transport
+  // ---------------------------------------------------------------------------
+  const send = (msg) => {
+    record('→', msg)
+    window.postMessage(msg, '*') // async like the real bridge (and a structured clone)
+  }
+
+  const findTab = (tabId) => tabs.find((t) => t.tabId === tabId)
+
+  const patchTab = (tabId, update) => {
+    const index = tabs.findIndex((t) => t.tabId === tabId)
+    if (index === -1) return null
+    const next = update(tabs[index])
+    tabs[index] = next
+    send({ type: 'patch', tab: next })
+    return next
+  }
+
+  const snapshot = () => send({ type: 'snapshot', runtime, tabs, activeTabId, sessions, settings })
+
+  const toast = (level, text) => send({ type: 'toast', level, text })
+
+  const replay = () => {
+    snapshot()
+    setTimeout(() => send({ type: 'runtime', runtime }), 40)
+    setTimeout(() => send({ type: 'sessions', sessions }), 80)
+    setTimeout(() => toast('info', 'Runtime ready · dsh 0.3.0-rc.4 (desktop)'), 250)
+  }
+
+  // ---------------------------------------------------------------------------
+  // Webview → host handlers (believable state changes, no real runtime)
+  // ---------------------------------------------------------------------------
+  let seq = 0
+
+  const handle = (msg) => {
+    record('←', msg)
+    switch (msg?.type) {
+      case 'ready':
+        replay()
+        break
+      case 'setActiveTab':
+        if (findTab(msg.tabId)) {
+          activeTabId = msg.tabId
+          send({ type: 'activeTab', tabId: msg.tabId })
+        }
+        break
+      case 'setConfig':
+        patchTab(msg.tabId, (t) => ({ ...t, config: { ...t.config, [msg.configId === 'model' ? 'model' : 'effort']: msg.value } }))
+        toast('info', `${msg.configId} → ${msg.value}`)
+        break
+      case 'permission': {
+        let allowed = false
+        patchTab(msg.tabId, (t) => {
+          const perm = t.permissions.find((p) => p.requestId === msg.requestId)
+          allowed = perm?.options.some((o) => o.optionId === msg.optionId && o.kind === 'allow_once') ?? false
+          return {
+            ...t,
+            permissions: [],
+            status: allowed ? 'streaming' : 'idle',
+            lastStopReason: allowed ? null : 'cancelled',
+            items: t.items.map((i) =>
+              i.toolCallId === perm?.toolCallId
+                ? allowed
+                  ? { ...i, status: 'completed', output: ['removed 14 files', 'spike/tmp → gone'] }
+                  : { ...i, status: 'failed', cancelled: true, output: ['Error: tool call aborted'] }
+                : i,
+            ),
+          }
+        })
+        toast(allowed ? 'info' : 'warn', allowed ? `Allowed (${msg.rememberKind ? 'remembered for this session' : 'once'})` : 'Rejected')
+        break
+      }
+      case 'cancel':
+        patchTab(msg.tabId, (t) => ({ ...t, status: 'idle', lastStopReason: 'cancelled' }))
+        break
+      case 'prompt': {
+        const id = `u-m${++seq}`
+        patchTab(msg.tabId, (t) => ({
+          ...t,
+          status: 'streaming',
+          lastStopReason: null,
+          items: [...t.items, { kind: 'user', id, text: msg.text }, { kind: 'assistant', id: `a-${id}`, messageId: `m-${id}`, text: 'Working on it', partial: true }],
+        }))
+        setTimeout(() => {
+          patchTab(msg.tabId, (t) => ({
+            ...t,
+            items: t.items.map((i) =>
+              i.id === `a-${id}`
+                ? {
+                    ...i,
+                    text: "Working on it — **mock reply**.\n\n```js\n// canned response from dev/mock.js\nconst reply = 'ok'\n```\nDone.",
+                    partial: false,
+                  }
+                : i,
+            ),
+          }))
+          patchTab(msg.tabId, (t) => ({ ...t, status: 'idle', lastStopReason: 'end_turn' }))
+        }, 900)
+        break
+      }
+      case 'closeSession': {
+        const index = tabs.findIndex((t) => t.tabId === msg.tabId)
+        if (index === -1) break
+        tabs.splice(index, 1)
+        if (activeTabId === msg.tabId) activeTabId = tabs[Math.min(index, tabs.length - 1)]?.tabId ?? null
+        send({ type: 'closed', tabId: msg.tabId })
+        break
+      }
+      case 'newSession': {
+        const tabId = `tab-new-${++seq}`
+        tabs.push({
+          tabId,
+          sessionId: `sess-new-${seq}`,
+          title: 'New session',
+          cwd: CWD,
+          status: 'idle',
+          items: [],
+          permissions: [],
+          usage: { used: 0, size: 200000 },
+          config: config('deepseek-chat', 'high'),
+          error: null,
+          lastStopReason: null,
+          notice: null,
+        })
+        activeTabId = tabId
+        snapshot()
+        break
+      }
+      case 'resumeSession': {
+        const session = sessions.find((s) => s.sessionId === msg.sessionId)
+        if (!session) break
+        let tab = tabs.find((t) => t.sessionId === session.sessionId)
+        if (!tab) {
+          tab = {
+            tabId: `tab-res-${++seq}`,
+            sessionId: session.sessionId,
+            title: session.title,
+            cwd: session.cwd,
+            status: 'idle',
+            items: [{ kind: 'assistant', id: `a-res-${seq}`, messageId: `m-res-${seq}`, text: `Resumed session ${session.sessionId}.`, partial: false }],
+            permissions: [],
+            usage: usage(12000),
+            config: config('deepseek-chat', 'high'),
+            error: null,
+            lastStopReason: 'end_turn',
+            notice: 'Session resumed. Earlier messages are not replayed by ACP.',
+          }
+          tabs.push(tab)
+        }
+        session.open = true
+        activeTabId = tab.tabId
+        snapshot()
+        break
+      }
+      case 'refreshSessions':
+        send({ type: 'sessions', sessions })
+        toast('info', 'Sessions refreshed')
+        break
+      case 'openFile':
+        toast('info', `openFile ${msg.path}${msg.line ? `:${msg.line}` : ''}`)
+        break
+      case 'bannerAction':
+        if (msg.id === 'reconnect') {
+          runtime = { state: 'ready', attempt: 0, version: '0.3.0-rc.4', source: 'desktop', banner: null }
+          send({ type: 'runtime', runtime })
+          toast('info', 'Reconnected · dsh 0.3.0-rc.4 (desktop)')
+        } else {
+          toast('info', `bannerAction "${msg.id}" (host opens install / logs / desktop)`)
+        }
+        break
+      default:
+        break
+    }
+  }
+
+  let savedState = null
+  window.acquireVsCodeApi = () => ({
+    postMessage: handle,
+    getState: () => savedState,
+    setState: (state) => {
+      savedState = state
+    },
+  })
+  // Dev fallback used by main.jsx when acquireVsCodeApi is missing but the mock exists.
+  window.__DSH_MOCK__ = { postMessage: handle, errors, send }
+
+  // ---------------------------------------------------------------------------
+  // Harness toolbar
+  // ---------------------------------------------------------------------------
+  let wide = false
+  let dark = true
+  let errored = false
+
+  $('btn-width').addEventListener('click', (e) => {
+    wide = !wide
+    frame.classList.toggle('wide', wide)
+    e.currentTarget.textContent = wide ? 'Width: 900px' : 'Width: 360px'
+  })
+
+  $('btn-theme').addEventListener('click', (e) => {
+    dark = !dark
+    document.body.dataset.vscodeThemeKind = dark ? 'dark' : 'light'
+    document.body.dataset.vscodeThemeName = dark ? 'dev-dark' : 'dev-light'
+    e.currentTarget.textContent = dark ? 'Theme: dark' : 'Theme: light'
+  })
+
+  $('btn-error').addEventListener('click', (e) => {
+    errored = !errored
+    runtime = errored
+      ? {
+          state: 'reconnecting',
+          attempt: 2,
+          version: null,
+          source: 'desktop',
+          banner: {
+            kind: 'warn',
+            text: 'Runtime disconnected, reconnecting (2)…',
+            actions: [{ id: 'reconnect', label: 'Reconnect' }],
+          },
+        }
+      : { state: 'ready', attempt: 0, version: '0.3.0-rc.4', source: 'desktop', banner: null }
+    e.currentTarget.textContent = errored ? 'Back to ready' : 'Show error/disconnected'
+    send({ type: 'runtime', runtime })
+  })
+
+  $('btn-log').addEventListener('click', (e) => {
+    logEl.hidden = !logEl.hidden
+    e.currentTarget.textContent = logEl.hidden ? 'Show mock log' : 'Hide mock log'
+  })
+})()

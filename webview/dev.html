@@ -1,0 +1,150 @@
+<!doctype html>
+<!--
+  Development harness for the chat webview: loads the SAME ../dist/webview.js bundle
+  (built by `npm run build:webview`) plus the production styles.css, with a mock
+  acquireVsCodeApi that replays canned host traffic (dev/mock.js). Not shipped.
+
+  The bundle is IIFE, so a classic <script> is used on purpose: Chromium blocks
+  module scripts loaded from file:// (opaque origins fail CORS).
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DSH chat webview — dev</title>
+    <link rel="stylesheet" href="styles.css" />
+    <style>
+      /* Fallbacks for the VS Code theme tokens the webview uses (approximations of
+         Dark Modern / Light Modern, tuned for AA contrast). Only this page needs them. */
+      body[data-vscode-theme-kind] {
+        --vscode-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        --vscode-font-size: 13px;
+        --vscode-font-weight: 400;
+        --vscode-editor-font-family: Menlo, Consolas, 'Courier New', monospace;
+        --vscode-editor-font-size: 12px;
+        --vscode-panel-border: #80808059;
+      }
+      body[data-vscode-theme-kind='dark'] {
+        --vscode-foreground: #cccccc;
+        --vscode-editor-background: #1e1e1e;
+        --vscode-editor-foreground: #cccccc;
+        --vscode-button-background: #0078d4;
+        --vscode-button-foreground: #ffffff;
+        --vscode-button-secondaryBackground: #3a3d41;
+        --vscode-button-secondaryForeground: #ffffff;
+        --vscode-input-background: #313131;
+        --vscode-input-foreground: #cccccc;
+        --vscode-input-border: #3c3c3c;
+        --vscode-descriptionForeground: #a8a8a8;
+        --vscode-errorForeground: #f48771;
+        --vscode-textLink-foreground: #3794ff;
+        --vscode-badge-background: #616161;
+        --vscode-badge-foreground: #f8f8f8;
+        --vscode-editorWidget-background: #252526;
+        --vscode-list-hoverBackground: #2a2d2e;
+        --vscode-charts-green: #89d185;
+        --vscode-charts-yellow: #cca700;
+        --vscode-charts-red: #f48771;
+        --vscode-focusBorder: #0078d4;
+      }
+      body[data-vscode-theme-kind='light'] {
+        --vscode-foreground: #3b3b3b;
+        --vscode-editor-background: #ffffff;
+        --vscode-editor-foreground: #3b3b3b;
+        --vscode-button-background: #0078d4;
+        --vscode-button-foreground: #ffffff;
+        --vscode-button-secondaryBackground: #5f6a79;
+        --vscode-button-secondaryForeground: #ffffff;
+        --vscode-input-background: #ffffff;
+        --vscode-input-foreground: #3b3b3b;
+        --vscode-input-border: #cecece;
+        --vscode-descriptionForeground: #616161;
+        --vscode-errorForeground: #a1260c;
+        --vscode-textLink-foreground: #006ab1;
+        --vscode-badge-background: #c4c4c4;
+        --vscode-badge-foreground: #3b3b3b;
+        --vscode-editorWidget-background: #f3f3f3;
+        --vscode-list-hoverBackground: #e8e8e8;
+        --vscode-charts-green: #2f7d32;
+        --vscode-charts-yellow: #8a6000;
+        --vscode-charts-red: #b3261e;
+        --vscode-focusBorder: #0090f1;
+      }
+
+      /* Harness chrome around the frame that stands in for the real webview.
+         body centres the frame with align-items; the toolbar/log stretch back. */
+      body {
+        align-items: center;
+      }
+      .dev-toolbar,
+      #mock-log {
+        align-self: stretch;
+      }
+      .dev-toolbar {
+        flex: none;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--vscode-panel-border);
+        background: var(--vscode-editorWidget-background);
+      }
+      .dev-label {
+        display: inline-flex;
+        align-items: center;
+        height: 26px;
+        color: var(--vscode-descriptionForeground);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+      .dev-frame {
+        flex: 1 1 auto;
+        min-height: 0;
+        width: 360px;
+        max-width: 100%;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        border: 1px solid var(--vscode-panel-border);
+        border-top: 0;
+        background: var(--vscode-editor-background);
+      }
+      .dev-frame.wide {
+        width: 900px;
+      }
+      #mock-log {
+        flex: none;
+        max-height: 30vh;
+        margin: 0;
+        padding: 8px 12px;
+        overflow: auto;
+        border-top: 1px solid var(--vscode-panel-border);
+        background: var(--vscode-editor-background);
+        color: var(--vscode-editor-foreground);
+        font-family: var(--vscode-editor-font-family);
+        font-size: 11px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      #mock-log[hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body data-vscode-theme-kind="dark" data-vscode-theme-name="dev-dark">
+    <div class="dev-toolbar" role="toolbar" aria-label="Dev harness">
+      <span class="dev-label">dev harness</span>
+      <button class="btn btn-secondary btn-sm" id="btn-width" title="Toggle between the side-bar and editor-tab widths">Width: 360px</button>
+      <button class="btn btn-secondary btn-sm" id="btn-theme" title="Swap data-vscode-theme-kind">Theme: dark</button>
+      <button class="btn btn-secondary btn-sm" id="btn-error" title="Post a reconnecting runtime with a banner">Show error/disconnected</button>
+      <button class="btn btn-secondary btn-sm" id="btn-log" title="Show messages posted by the webview">Show mock log</button>
+    </div>
+    <div class="dev-frame" id="dev-frame">
+      <div id="root"></div>
+    </div>
+    <pre id="mock-log" hidden aria-label="Mock message log"></pre>
+    <script src="dev/mock.js"></script>
+    <script src="../dist/webview.js"></script>
+  </body>
+</html>
