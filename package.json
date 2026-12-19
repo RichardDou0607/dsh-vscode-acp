@@ -1,7 +1,7 @@
 {
   "name": "dsh-vscode-acp",
   "displayName": "DSH for VS Code (ACP)",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
   "description": "Native VS Code chat extension that drives DeepSeek Harness through the official ACP profile (dsh --profile acp).",
@@ -53,7 +53,8 @@
     "commands": [
       {
         "command": "dshAcp.openChat",
-        "title": "DSH: Open Chat in Side Bar"
+        "title": "DSH: Open Chat",
+        "icon": "media/icon.svg"
       },
       {
         "command": "dshAcp.openChatTab",
@@ -123,6 +124,13 @@
           "when": "view == dshAcp.chat",
           "group": "navigation@3"
         }
+      ],
+      "editor/title": [
+        {
+          "command": "dshAcp.openChat",
+          "group": "navigation",
+          "when": "!config.dshAcp.hideTitleBarButton"
+        }
       ]
     },
     "keybindings": [
@@ -189,6 +197,11 @@
           "type": "boolean",
           "default": true,
           "description": "Append the current selection as an <ide_selection> block (selected text included) to every prompt."
+        },
+        "dshAcp.hideTitleBarButton": {
+          "type": "boolean",
+          "default": false,
+          "description": "Hide the DSH button in the editor title bar (top right). The Secondary Side Bar icon and the command palette still work."
         }
       }
     }
