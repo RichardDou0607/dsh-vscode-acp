@@ -29,6 +29,7 @@ const SUITES = [
   { script: 'spike/acp-probe-edge.mjs', suite: 'edge' },
   { script: 'spike/acp-probe-patch-mcp.mjs', suite: 'patch-mcp' },
   { script: 'spike/acp-probe-resume-mcp.mjs', suite: 'resume-mcp' },
+  { script: 'spike/acp-probe-companion.mjs', suite: 'companion' },
 ]
 
 /** [label, fn(report) → { ok, detail }] — evaluated against the fixture the probe just wrote. */
@@ -103,6 +104,17 @@ const INVARIANTS = {
       detail: { title: r.mcp?.toolCall?.toolCallTitle, hits: r.mcp?.good?.serverHitsAfterNew },
     })],
     ['session/set_title is unsupported → titles stay client-side (D-16)', (r) => ({ ok: r.setTitle?.supported === false, detail: r.setTitle?.error?.code })],
+  ],
+  companion: [
+    ['derived profile composes tool-ask-user + dsh-vscode-bridge (isolated DSH_HOME)', (r) => {
+      const derive = r.steps.find((s) => /derive profile/.test(s.name))
+      return { ok: Boolean(derive?.ok), detail: derive?.detail ?? derive?.error }
+    }],
+    ['companion dials back and authenticates (hello → welcome)', (r) => ({ ok: (r.bridge?.received?.connections ?? 0) >= 1, detail: r.bridge?.received })],
+    ['ask_user_question is forwarded with its options and the answer lets the agent continue', (r) => {
+      const ask = r.steps.find((s) => /ask_user_question/.test(s.name))
+      return { ok: ask?.ok === true && ask.detail?.askToolCalls >= 1 && ask.detail?.replyMentionsAnswer === true && ask.detail?.stopReason === 'end_turn', detail: ask?.detail ?? ask?.error }
+    }],
   ],
   'resume-mcp': [
     ['session/resume accepts mcpServers and re-mounts them (IDE tools survive reconnects, D-8)', (r) => {

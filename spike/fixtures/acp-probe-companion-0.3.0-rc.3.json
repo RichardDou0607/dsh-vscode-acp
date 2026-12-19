@@ -1,0 +1,124 @@
+{
+  "suite": "companion",
+  "dshVersion": "0.3.0-rc.3",
+  "protocolVersion": 1,
+  "startedAt": "2026-12-19T06:47:27.891Z",
+  "steps": [
+    {
+      "name": "derive profile vscode from acp + link companion bundle (isolated DSH_HOME)",
+      "ok": true,
+      "ms": 8712
+    },
+    {
+      "name": "bridge server on loopback + companion connects (hello → welcome)",
+      "ok": true,
+      "ms": 2934
+    },
+    {
+      "name": "initialize",
+      "ok": true,
+      "ms": 185
+    },
+    {
+      "name": "session/new",
+      "ok": true,
+      "ms": 86
+    },
+    {
+      "name": "ask_user_question → forwarded to the bridge → answered → agent continues with the answer",
+      "ok": true,
+      "ms": 1598,
+      "detail": {
+        "requestId": "q-1",
+        "question": "Which color do you prefer?",
+        "options": [
+          "Red",
+          "Green",
+          "Blue"
+        ],
+        "selected": "Green",
+        "askToolCalls": 1,
+        "toolUpdatesCompleted": true,
+        "replyMentionsAnswer": true,
+        "stopReason": "end_turn",
+        "reply": "你选择的是绿色（Green）。"
+      }
+    },
+    {
+      "name": "session/close",
+      "ok": true,
+      "ms": 6
+    }
+  ],
+  "bridge": {
+    "url": "ws://127.0.0.1:56274/bridge",
+    "received": {
+      "questions": 1,
+      "changes": 0,
+      "connections": 1
+    },
+    "lastChanges": null
+  },
+  "updates": {
+    "df2eed13-5725-4827-bfa3-e0e7465ea46a": [
+      {
+        "at": "14060ms",
+        "kind": "agent_thought_chunk",
+        "messageId": "426bb530-a0bd-40ea-b4d3-acc5ee453a2a",
+        "preview": "The user wants me to use ask_user_question tool with question \"Which color do you prefer?\" and options Red, Green, Blue, single select, no timeout parameter. Th"
+      },
+      {
+        "at": "14064ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "14064ms",
+        "kind": "tool_call",
+        "toolCallId": "call_00_IBK5UdMcsp2Qd5Aajz1e6093",
+        "title": "ask_user_question",
+        "status": "in_progress",
+        "contentPreview": "null"
+      },
+      {
+        "at": "14090ms",
+        "kind": "tool_call_update",
+        "toolCallId": "call_00_IBK5UdMcsp2Qd5Aajz1e6093",
+        "status": "completed",
+        "contentPreview": "[{\"content\":{\"text\":\"{\\\"answers\\\":[{\\\"id\\\":\\\"color\\\",\\\"selected\\\":[\\\"Green\\\"]}]}\",\"type\":\"text\"},\"type\":\"content\"}]"
+      },
+      {
+        "at": "14530ms",
+        "kind": "agent_thought_chunk",
+        "messageId": "66716f7e-86ba-4274-8320-ae3b48424c0a",
+        "preview": "The user selected Green. Restate in one sentence in Chinese (user's request was in Chinese)."
+      },
+      {
+        "at": "14531ms",
+        "kind": "agent_message_chunk",
+        "messageId": "66716f7e-86ba-4274-8320-ae3b48424c0a",
+        "preview": "你选择的是绿色（Green）。"
+      },
+      {
+        "at": "14531ms",
+        "kind": "usage_update"
+      }
+    ]
+  },
+  "changesForwarding": "deferred: workspace-changes recorder not composable in acp (needs desktop fs service)",
+  "eof": {
+    "exited": true,
+    "after": "62ms",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "at": "4871ms"
+    },
+    "nonJsonLines": 0,
+    "stderrTail": [
+      "[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)",
+      "[llm-deepseek-account] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)"
+    ]
+  },
+  "isolatedHomeRemoved": true,
+  "finishedAt": "2026-12-19T06:47:41.481Z"
+}

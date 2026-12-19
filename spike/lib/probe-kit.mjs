@@ -89,14 +89,14 @@ export const annotate = (report, detail) => { Object.assign(report.steps.at(-1),
 
 /** One `dsh --profile acp` child with a teed wire log and a connected ACP client. */
 export class AgentProcess {
-  constructor(label, runLog, { args = [], env = {} } = {}) {
+  constructor(label, runLog, { args = [], env = {}, profile = 'acp' } = {}) {
     this.label = label
     this.runLog = runLog
     this.t0 = now()
     this.exit = null
     this.stderr = ''
     this.nonJsonLines = 0
-    this.child = spawn(DSH, ['--profile', 'acp', ...args], { cwd: workspace, stdio: ['pipe', 'pipe', 'pipe'], env: childEnv(env) })
+    this.child = spawn(DSH, ['--profile', profile, ...args], { cwd: workspace, stdio: ['pipe', 'pipe', 'pipe'], env: childEnv(env) })
     this.child.stderr.on('data', (chunk) => { this.stderr += chunk })
     this.child.on('exit', (code, signal) => {
       this.exit = { code, signal, at: fmt(now() - this.t0) }
