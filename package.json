@@ -1,7 +1,7 @@
 {
   "name": "dsh-vscode-acp",
   "displayName": "DSH for VS Code (ACP)",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "type": "module",
   "description": "Native VS Code chat extension that drives DeepSeek Harness through the official ACP profile (dsh --profile acp).",
@@ -63,29 +63,32 @@
       {
         "command": "dshAcp.newSession",
         "title": "DSH: New Session",
-        "icon": "$(add)"
+        "icon": "media/new-session.svg"
       },
       {
         "command": "dshAcp.resumeSession",
-        "title": "DSH: Resume Session…"
+        "title": "DSH: Resume Session…",
+        "icon": "media/history.svg"
       },
       {
         "command": "dshAcp.closeSession",
         "title": "DSH: Close Session",
-        "icon": "$(close)"
+        "icon": "media/stop.svg"
       },
       {
         "command": "dshAcp.stop",
         "title": "DSH: Stop Current Turn",
-        "icon": "$(debug-stop)"
+        "icon": "media/stop.svg"
       },
       {
         "command": "dshAcp.showLogs",
-        "title": "DSH: Show Logs"
+        "title": "DSH: Show Logs",
+        "icon": "media/logs.svg"
       },
       {
         "command": "dshAcp.reconnect",
-        "title": "DSH: Reconnect Runtime"
+        "title": "DSH: Reconnect Runtime",
+        "icon": "media/reconnect.svg"
       },
       {
         "command": "dshAcp.focusChat",
@@ -104,7 +107,7 @@
       {
         "command": "dshAcp.reviewChanges",
         "title": "DSH: Review Session Changes",
-        "icon": "$(diff)"
+        "icon": "media/review.svg"
       }
     ],
     "menus": {
