@@ -2,13 +2,16 @@ import { useEffect, useMemo, useState } from 'preact/hooks'
 import { useT } from '../i18n/index.js'
 
 /**
- * Session history ("历史"): every workspace folder the extension has seen, fed by the
- * global `sessions` message. Rendered as an overlay list grouped by `folder` (cwd as
- * tooltip), entries most recent first, with a filter box. Picking an `open` entry
- * switches to its tab (`setActiveTab`); a closed one resumes it (`resumeSession`);
- * both close the picker. Esc and outside clicks close without side effects.
+ * Session picker ("历史" / the header title). Overlay list with two parts:
+ *  1. "Open sessions" — one row per open tab: title (cwd as tooltip) + a small "×" that
+ *     posts `closeSession { tabId }` (the row leaves when the host confirms `closed`);
+ *     clicking the row posts `setActiveTab { tabId }`.
+ *  2. History grouped by `folder` (cwd as tooltip), entries most recent first, with
+ *     relative times; an `open` entry switches to its tab, a closed one resumes it.
+ * A filter box narrows both parts by title / folder / cwd. With no tabs at all the list
+ * shows the history plus a "New session" row. Esc and outside clicks close it.
  */
-export default function SessionPicker({ sessions, tabs, onActivate, onResume, onClose, onRefresh }) {
+export default function SessionPicker({ sessions, tabs, onActivate, onResume, onClose, onCloseTab, onNew, onRefresh }) {
   const t = useT()
   const [query, setQuery] = useState('')
 
@@ -21,9 +24,13 @@ export default function SessionPicker({ sessions, tabs, onActivate, onResume, on
   }, [onClose])
 
   const now = Date.now()
-  const groups = useMemo(() => groupSessions(sessions, tabs, query, t, now), [sessions, tabs, query, t, now])
+  const q = query.trim().toLowerCase()
+  const matches = (...values) => !q || values.some((v) => String(v ?? '').toLowerCase().includes(q))
+  const openTabs = useMemo(() => (Array.isArray(tabs) ? tabs : []).filter((tb) => matches(tb.title, tb.cwd)), [tabs, q])
+  const groups = useMemo(() => groupSessions(sessions, tabs, q, t, now), [sessions, tabs, q, t, now])
   const total = Array.isArray(sessions) ? sessions.length : 0
-  const shown = groups.reduce((n, g) => n + g.items.length, 0)
+  const shownHistory = groups.reduce((n, g) => n + g.items.length, 0)
+  const hasTabs = Array.isArray(tabs) ? tabs.length > 0 : false
 
   return (
     <div
@@ -47,9 +54,48 @@ export default function SessionPicker({ sessions, tabs, onActivate, onResume, on
         <div class="modal-filter">
           <input class="modal-filter-input" type="search" aria-label={t('sessions.filter')} placeholder={t('sessions.filter')} value={query} onInput={(e) => setQuery(e.currentTarget.value)} />
         </div>
-        <div class="modal-list" data-groups={groups.length}>
+        <div class="modal-list" data-groups={groups.length} data-open-rows={openTabs.length}>
+          {!hasTabs && (
+            <button
+              class="session-row session-new"
+              data-action="new-session"
+              onClick={() => {
+                onClose()
+                onNew()
+              }}
+            >
+              <span class="session-title">+ {t('header.newSession')}</span>
+            </button>
+          )}
+          {openTabs.length > 0 && (
+            <section class="session-group" data-folder="__open__">
+              <div class="session-group-head">
+                {t('sessions.openGroup')}
+                <span class="session-group-count">{openTabs.length}</span>
+              </div>
+              {openTabs.map((tb) => {
+                const title = tb.title || t('app.newSession')
+                return (
+                  <div class="session-row session-row-open" key={tb.tabId} data-session={tb.sessionId ?? ''} data-tab={tb.tabId} data-open="true" title={tb.cwd}>
+                    <button
+                      class="session-row-main"
+                      onClick={() => {
+                        onClose()
+                        onActivate(tb.tabId)
+                      }}
+                    >
+                      <span class="session-title">{title}</span>
+                    </button>
+                    <button class="session-row-close" aria-label={t('sessions.closeTab', { title })} title={t('sessions.closeTab', { title })} onClick={() => onCloseTab(tb.tabId)}>
+                      ×
+                    </button>
+                  </div>
+                )
+              })}
+            </section>
+          )}
           {total === 0 && <div class="modal-empty">{t('sessions.empty')}</div>}
-          {total > 0 && shown === 0 && <div class="modal-empty">{t('sessions.noMatch')}</div>}
+          {total > 0 && shownHistory === 0 && openTabs.length === 0 && <div class="modal-empty">{t('sessions.noMatch')}</div>}
           {groups.map((g) => (
             <section class="session-group" key={g.key} data-folder={g.folder}>
               <div class="session-group-head" title={t('sessions.cwdTitle', { cwd: g.cwd })}>

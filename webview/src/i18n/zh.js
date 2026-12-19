@@ -15,6 +15,7 @@ export default {
   'header.wordmark': 'DSH',
   'header.newSession': '新会话',
   'header.history': '历史',
+  'header.currentSession': '当前会话：{title}',
   // stream + empty states
   'app.streamLabel': '对话',
   'app.noSession': '还没有会话。',
@@ -52,11 +53,6 @@ export default {
   'changes.deleted': '− 删除',
   'usage.label': '上下文用量',
   'usage.title': '上下文用量 {percent}（{used} / {size}）',
-  // tabs
-  'tabs.listLabel': '会话',
-  'tabs.untitled': '新建会话',
-  'tabs.closeTitle': '关闭会话',
-  'tabs.closeLabel': '关闭 {title}',
   // messages / markdown
   'message.openPath': '打开 {path}',
   'markdown.langText': '文本',
@@ -94,6 +90,8 @@ export default {
   'sessions.empty': '还没有历史会话',
   'sessions.noMatch': '没有匹配的会话',
   'sessions.openBadge': '已打开',
+  'sessions.openGroup': '已打开',
+  'sessions.closeTab': '关闭 {title}',
   'sessions.unknownFolder': '其他',
   'sessions.cwdTitle': '目录：{cwd}',
   // relative time (history list)

@@ -34,7 +34,7 @@ const STOP_NOTE_KEY = {
 }
 
 /**
- * Layout: [header: tabs + new/history] [runtime banner] [scrolling message stream]
+ * Layout: [header: wordmark · title ▾ · new/history] [runtime banner] [scrolling message stream]
  * [sticky permission card] [sticky question cards] [toasts] [composer]. The pending
  * permission and open questions render inline at their tool items and, while the
  * inline card is clipped, sticky above the composer (same handlers for both).
@@ -315,8 +315,6 @@ export default function App({ vscode, subscribe }) {
       <Header
         tabs={state.tabs}
         activeTabId={tabId}
-        onSelect={(id) => post({ type: FROM_WEBVIEW.SET_ACTIVE_TAB, tabId: id })}
-        onClose={(id) => post({ type: FROM_WEBVIEW.CLOSE_SESSION, tabId: id })}
         onNewSession={() => post({ type: FROM_WEBVIEW.NEW_SESSION })}
         onOpenHistory={() => dispatch({ type: UI.SET_SESSION_PICKER, open: true })}
       />
@@ -370,6 +368,8 @@ export default function App({ vscode, subscribe }) {
           tabs={state.tabs}
           onActivate={(id) => post({ type: FROM_WEBVIEW.SET_ACTIVE_TAB, tabId: id })}
           onResume={(sessionId) => post({ type: FROM_WEBVIEW.RESUME_SESSION, sessionId })}
+          onCloseTab={(id) => post({ type: FROM_WEBVIEW.CLOSE_SESSION, tabId: id })}
+          onNew={() => post({ type: FROM_WEBVIEW.NEW_SESSION })}
           onClose={closePicker}
           onRefresh={() => post({ type: FROM_WEBVIEW.REFRESH_SESSIONS })}
         />

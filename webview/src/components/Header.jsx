@@ -1,20 +1,36 @@
 import { useT } from '../i18n/index.js'
-import Tabs from './Tabs.jsx'
+import { TAB_STATUS } from '../../../src/shared/protocol.js'
 
 /**
- * Single-surface header (docs/webview-protocol.md §Layout contract): brand wordmark,
- * the open-session tab strip on the left, and two ghost icon buttons on the right —
- * "new session" (+) → `newSession`, "history" (clock) → the session picker.
- * The runtime banner renders right below it (App).
+ * Single-surface header, one compact 40px row (docs/webview-protocol.md §Layout contract):
+ * `[DSH wordmark] [current session title ▾] …spacer… [+ new session] [◷ history]`.
+ * The title is a ghost button (ellipsis, capped at ~55% of the row) that opens the session
+ * picker; it doubles as the only tab affordance, so nothing here ever scrolls horizontally.
+ * Both icon buttons are 28×28 ghost controls with explicit aria-labels.
  */
-export default function Header({ tabs, activeTabId, onSelect, onClose, onNewSession, onOpenHistory }) {
+export default function Header({ tabs, activeTabId, onNewSession, onOpenHistory }) {
   const t = useT()
+  const active = tabs.find((tb) => tb.tabId === activeTabId) ?? tabs[0] ?? null
+  const title = active?.title || ''
+  const busy = active && (active.status === TAB_STATUS.STREAMING || active.status === TAB_STATUS.AWAITING_PERMISSION)
   return (
-    <header class="header" data-header>
+    <header class="header" data-header data-tabs={tabs.length}>
       <span class="wordmark" aria-hidden="true">
         {t('header.wordmark')}
       </span>
-      <Tabs tabs={tabs} activeTabId={activeTabId} onSelect={onSelect} onClose={onClose} />
+      {active && (
+        <button
+          class="header-title"
+          data-busy={busy ? 'true' : 'false'}
+          title={title}
+          aria-label={t('header.currentSession', { title })}
+          aria-haspopup="dialog"
+          onClick={onOpenHistory}
+        >
+          <span class="header-title-text">{title}</span>
+        </button>
+      )}
+      <span class="spacer" />
       <div class="header-actions">
         <button class="icon-btn" data-action="new-session" title={t('header.newSession')} aria-label={t('header.newSession')} onClick={onNewSession}>
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">

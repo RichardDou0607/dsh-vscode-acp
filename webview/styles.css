@@ -309,20 +309,6 @@ button:disabled {
   transform: rotate(90deg);
 }
 
-/* Busy tab indicator (streaming / awaiting permission). */
-.tab[data-status='streaming'] .tab-select::before,
-.tab[data-status='awaiting_permission'] .tab-select::before {
-  content: '';
-  flex: none;
-  width: 8px;
-  height: 8px;
-  margin-right: 4px;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
 code,
 pre {
   font-family: var(--vscode-editor-font-family);
@@ -368,7 +354,7 @@ a:hover {
   overflow-wrap: anywhere;
 }
 
-/* ---------- header: wordmark · tabs · new / history ---------- */
+/* ---------- header: one 40px row — wordmark · title ▾ · new / history ---------- */
 
 .header {
   flex: none;
@@ -377,8 +363,9 @@ a:hover {
   gap: 4px;
   height: 40px;
   padding: 0 8px 0 12px;
+  overflow: hidden; /* nothing may ever paint outside the row */
   border-bottom: 1px solid var(--dsw-border-l1);
-  background: transparent;
+  background: var(--dsw-bg-base);
 }
 
 .wordmark {
@@ -392,93 +379,67 @@ a:hover {
   user-select: none;
 }
 
-.header-actions {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.tabs {
-  flex: 1 1 auto;
+/* current session title: ghost button, ellipsized, never wider than ~55% of the row */
+.header-title {
+  flex: 0 1 auto;
   min-width: 0;
-  display: flex;
-  min-height: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-
-.tab {
-  flex: 0 0 auto; /* never squeeze a tab below its minimum; the strip scrolls instead */
-  position: relative;
-  min-width: 120px;
-  max-width: 220px;
-  display: flex;
+  max-width: 55%;
+  display: inline-flex;
   align-items: center;
-}
-
-.tab[data-active='true']::after {
-  content: '';
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: 0;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--dsw-brand); /* the one selection accent */
-}
-
-.tab-select {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 40px;
-  padding: 0 8px;
+  gap: 8px;
+  height: 28px;
+  padding: 0 4px 0 8px;
   border: 0;
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
-  color: var(--dsw-label-tertiary);
+  color: var(--dsw-label-primary);
   font-family: 'DSH Montserrat', var(--vscode-font-family);
   font-size: 12px;
   font-weight: 500;
-  transition: color 120ms ease;
+  text-align: left;
+  transition: background-color 120ms ease;
 }
 
-.tab-select:hover {
-  color: var(--dsw-label-secondary);
+.header-title:hover {
+  background: var(--dsw-interactive-bg-hover);
 }
 
-.tab[data-active='true'] .tab-select {
-  color: var(--dsw-label-primary);
-}
-
-.tab-title {
+.header-title-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.tab-close {
+/* ▾ chevron */
+.header-title::after {
+  content: '';
   flex: none;
-  width: 24px;
-  height: 28px;
-  margin-right: 4px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--dsw-radius-sm);
-  background: transparent;
-  color: var(--dsw-label-caption);
-  line-height: 1;
-  transition:
-    background-color 120ms ease,
-    color 120ms ease;
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  clip-path: polygon(35% 15%, 75% 50%, 35% 85%);
+  transform: rotate(90deg);
+  opacity: 0.6;
 }
 
-.tab-close:hover {
-  background: var(--dsw-interactive-bg-hover);
-  color: var(--dsw-label-primary);
+/* busy indicator while the active session is streaming / awaiting */
+.header-title[data-busy='true']::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+.header-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 /* ---------- runtime banner (below the header) ---------- */
@@ -1413,6 +1374,60 @@ a:hover {
   background: var(--dsw-interactive-bg-hover);
 }
 
+/* open-session rows: the row itself is a container; the main area selects, "×" closes */
+.session-row-open {
+  padding: 0 0 0 8px;
+}
+
+.session-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.session-row-close {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-label-caption);
+  line-height: 1;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.session-row-close:hover {
+  background: var(--dsw-interactive-bg-hover);
+  color: var(--dsw-label-primary);
+}
+
+.session-new {
+  color: var(--dsw-label-secondary);
+  font-weight: 500;
+}
+
+.session-group-count {
+  margin-left: 8px;
+  color: var(--dsw-label-caption);
+  font-family: 'DSH Montserrat', var(--vscode-font-family);
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
 .session-title {
   flex: 1 1 auto;
   min-width: 0;
@@ -1468,8 +1483,7 @@ a:hover {
 @media (prefers-reduced-motion: reduce) {
   .spinner,
   .stream-cursor,
-  .tab[data-status='streaming'] .tab-select::before,
-  .tab[data-status='awaiting_permission'] .tab-select::before,
+  .header-title[data-busy='true']::before,
   .picker-skeleton .skeleton-bar {
     animation: none;
   }
@@ -1479,6 +1493,7 @@ a:hover {
   .btn,
   .icon-btn,
   .chip,
+  .header-title,
   .question-option,
   .picker select,
   .tool-head,

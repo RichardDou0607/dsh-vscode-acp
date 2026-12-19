@@ -24,6 +24,7 @@ export const UI = Object.freeze({
 })
 
 const HOST_TYPES = new Set(Object.values(FROM_HOST))
+const MAX_TOASTS = 2
 let toastSeq = 0
 
 export function initialState() {
@@ -116,9 +117,11 @@ export function reducer(state, action) {
       return state.tabs.some((t) => t.tabId === action.tabId) ? { ...state, activeTabId: action.tabId } : state
 
     case FROM_HOST.TOAST:
+      // At most two toasts stack: they sit in the flow above the composer, and a tall
+      // stack would squeeze the stream until sticky cards can no longer fit.
       return {
         ...state,
-        toasts: [...state.toasts, { id: ++toastSeq, level: action.level ?? 'info', text: String(action.text ?? '') }],
+        toasts: [...state.toasts.slice(-(MAX_TOASTS - 1)), { id: ++toastSeq, level: action.level ?? 'info', text: String(action.text ?? '') }],
       }
 
     case UI.TOAST_DISMISS:

@@ -15,6 +15,7 @@ export default {
   'header.wordmark': 'DSH',
   'header.newSession': 'New session',
   'header.history': 'History',
+  'header.currentSession': 'Current session: {title}',
   // stream + empty states
   'app.streamLabel': 'Conversation',
   'app.noSession': 'No session yet.',
@@ -52,11 +53,6 @@ export default {
   'changes.deleted': '− deleted',
   'usage.label': 'Context usage',
   'usage.title': 'Context usage {percent} ({used} of {size})',
-  // tabs
-  'tabs.listLabel': 'Sessions',
-  'tabs.untitled': 'New session',
-  'tabs.closeTitle': 'Close session',
-  'tabs.closeLabel': 'Close {title}',
   // messages / markdown
   'message.openPath': 'Open {path}',
   'markdown.langText': 'text',
@@ -94,6 +90,8 @@ export default {
   'sessions.empty': 'No sessions yet',
   'sessions.noMatch': 'No matching sessions',
   'sessions.openBadge': 'Open',
+  'sessions.openGroup': 'Open sessions',
+  'sessions.closeTab': 'Close {title}',
   'sessions.unknownFolder': 'Other',
   'sessions.cwdTitle': 'Folder: {cwd}',
   // relative time (history list)
