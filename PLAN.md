@@ -14,7 +14,7 @@
 > **黑底/白底主题开关（`v0.4.3`）**：设置 `dshAcp.theme`（auto/dark/light，持久化）+ header 太阳/月亮按钮；浅色 token 打磨。
 > **编辑器标题栏按钮（`v0.4.2`）**：右上角常驻 DSH 按钮（与 Claude Code 同位置），辅助栏收起时也能打开。
 > **选择器加载修复 + 当前文件加入会话（`v0.5.0`）**：见 §5 "选择器加载修复与当前文件附件"。
-> **标题栏图标（`v0.5.1`）**、**首次打开选择器 + GLM 模型（`v0.5.2`）**：见 §5 同名记录。
+> **标题栏图标（`v0.5.1`）**、**首次打开选择器 + GLM 模型（`v0.5.2`）**、**自动建会话 / 首次聚焦 / 删除与清空历史（`v0.5.3`）**：见 §5 同名记录。
 
 ---
 
@@ -327,6 +327,15 @@ dsh-vscode-acp/
 - **"第一次打开仍加载不出来"的真正根因**：恢复的标签页走 `session/resume`，DSH 的 resume **确实返回** `configOptions`（探针证实），但客户端 `resumeSession()` 和控制器的两条恢复路径都把返回值丢了，所以只有"新建"路径有选项。修复：客户端返回 `configOptions`，启动恢复与历史恢复两条路径都 `setConfig` 并写入缓存（对不返回选项的运行时做了保护）。reload 测试的 verify 阶段新增"resume 后、发消息前即有 model/effort 选项"断言；实机重载窗口后同样成立。
 - **GLM 找不到**：模型列表来自运行时 profile 的 LLM 提供方；`vscode` profile 派生自 `acp`，只组合了 DeepSeek。GLM 在 desktop profile 里通过 `@deepseek-ai/dsh-llm-pi-ai`（`providers.zai-coding-cn`，密钥 `ZAI_CODING_CN_API_KEY` 存于 `~/.dsh/.credentials.yaml`）注册。处理：把该块原样复制进 `~/.dsh/profiles/vscode/cordis.patch.yml`（原文件已备份为 `cordis.patch.yml.bak-dsh-vscode-acp-<时间>`）；`dsh --profile vscode` 的 `session/new` 分组新增 `zai-coding-cn`，扩展扁平化后出现 GLM-5.3 / 5.3-Flash / 5.4 / 5.3-FlashX，实机选择器可见。
 - **排查过程中的两个坑**：① 用 `printf | dsh` 测 `session/new` 会因 stdin 立即关闭而"无响应"，必须用保持 stdin 的探针；② 独立验证实例未设 `dshAcp.profile`，默认 `acp` profile 当然没有 GLM——验证环境要和用户配置一致。
+
+**自动建会话、首次聚焦、删除与清空历史（2026-12-19，`feat/first-open-and-delete`，tag `v0.5.3`）**
+
+- **打开文件夹就跳到 Copilot**：新工作区的辅助栏显示上次可见的视图。处理：工作区首次解析到 DSH 视图前（`workspaceState.dshAcp.viewShown` 未置位）在启动后 1.5 s 聚焦 `dshAcp.chat.focus`；一旦显示过就不再抢位；`dshAcp.focusOnStartup` 可关。
+- **缓存态模型名显示原始 JSON 值**（`["deepseek-official"…`）：缓存列表的 `currentValue` 在按名去重后不在保留列表里，label 回退成原始值。webview 改为按值→嵌套模型 id/名→首项解析 label。
+- **默认应有一个会话**：`#start()` 重建注册表后若为空则 `newSession()`（会话由就绪后的 `#ensureSession` 创建）；用户关掉所有标签页不会再次自动创建（空状态保留"新建会话"）。
+- **旧会话无法删除**：ACP 没有删除方法，`session/close` 只释放并刷盘。实现 `deleteSession`（关闭标签页与运行时句柄 → 删除 `~/.dsh/sessions/<编码cwd>/<sessionId>/` → 清除标题与索引）与 `deleteAllSessions`；编码规则从真实目录反推（`插件工厂` → `~63D2~4EF6~5DE5~5382`，ASCII 标点无样本、按 4 位十六进制统一处理），单测覆盖。UI：历史行垃圾桶、选择器"清空历史"内联确认；命令 `DSH: Clear Session History…`（模态确认）。
+- **一次性清理旧会话**：`dshAcp.purgeHistoryOnStartup`（默认 false）——置 true 后下一次激活执行 `purgeHistory()`（删除索引中全部会话与文件）并自动复位为 false；本次按用户要求在真实 VS Code 设置中打开，重载窗口即清理 15 个旧会话。
+- **测试**：单测 +2（persist），烟测 **33/33**（空工作区启动即有一个就绪标签页；删除会话后标签页/索引/文件均无残留；清空后索引为空且无带会话的标签页）。
 
 ### Phase 4 — 可选：补齐 ACP 没有的（评估后再定）
 

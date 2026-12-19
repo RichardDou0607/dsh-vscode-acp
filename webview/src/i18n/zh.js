@@ -107,6 +107,13 @@ export default {
   'sessions.openBadge': '已打开',
   'sessions.openGroup': '已打开',
   'sessions.closeTab': '关闭 {title}',
+  'sessions.delete': '删除会话 {title}',
+  'sessions.deleteTip': '从历史中删除（同时删除持久化文件）',
+  'sessions.deleting': '删除中…',
+  'sessions.clear': '清空历史',
+  'sessions.clearConfirm': '删除历史中的全部会话？同时删除 ~/.dsh/sessions 下的持久化文件并关闭已打开的标签页。',
+  'sessions.deleteAll': '全部删除',
+  'sessions.cancel': '取消',
   'sessions.unknownFolder': '其他',
   'sessions.cwdTitle': '目录：{cwd}',
   // relative time (history list)

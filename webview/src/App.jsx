@@ -391,6 +391,8 @@ export default function App({ vscode, subscribe }) {
           onActivate={(id) => post({ type: FROM_WEBVIEW.SET_ACTIVE_TAB, tabId: id })}
           onResume={(sessionId) => post({ type: FROM_WEBVIEW.RESUME_SESSION, sessionId })}
           onCloseTab={(id) => post({ type: FROM_WEBVIEW.CLOSE_SESSION, tabId: id })}
+          onDelete={(sessionId) => post({ type: FROM_WEBVIEW.DELETE_SESSION, sessionId })}
+          onDeleteAll={() => post({ type: FROM_WEBVIEW.DELETE_ALL_SESSIONS })}
           onNew={() => post({ type: FROM_WEBVIEW.NEW_SESSION })}
           onClose={closePicker}
           onRefresh={() => post({ type: FROM_WEBVIEW.REFRESH_SESSIONS })}

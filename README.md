@@ -110,6 +110,8 @@ cards in the chat. Enable it (additive, reversible) with two commands — see
 | `dshAcp.traceProtocol` | `false` | Redacted ACP wire trace in the "DSH (ACP)" output channel; toggling takes effect immediately |
 | `dshAcp.uiLanguage` | `auto` | UI language for chat, banners, tree and quick picks: `auto` follows VS Code's display language (zh* → 简体中文), or force `en` / `zh-CN`; takes effect immediately |
 | `dshAcp.theme` | `auto` | Chat theme: `auto` follows the VS Code theme kind (dark = DSH black `#151517`, light = DSH white), or force `dark` / `light`. The header's sun/moon button writes this setting |
+| `dshAcp.focusOnStartup` | `true` | On the first open of a workspace, show the DSH chat in the Secondary Side Bar (a fresh window would otherwise land on whatever view was last visible there, e.g. Copilot); never steals the spot again once shown |
+| `dshAcp.purgeHistoryOnStartup` | `false` | One-time cleanup: on the next activation delete every session in the chat history (persisted files under `~/.dsh/sessions` included, open tabs closed), then reset itself to `false` |
 
 ## Known limits (by design, see PLAN.md §1.3)
 

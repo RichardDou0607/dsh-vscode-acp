@@ -10,18 +10,47 @@ import { useT } from '../i18n/index.js'
  *     relative times; an `open` entry switches to its tab, a closed one resumes it.
  * A filter box narrows both parts by title / folder / cwd. With no tabs at all the list
  * shows the history plus a "New session" row. Esc and outside clicks close it.
+ *
+ * Deleting: every history row has a trash button → `deleteSession { sessionId }` (no
+ * confirmation; the row shows "deleting…" until the snapshot removes it). "Clear history"
+ * swaps the list for an inline confirmation → `deleteAllSessions {}`; Esc / outside click
+ * cancel the confirmation first (the picker stays open).
  */
-export default function SessionPicker({ sessions, tabs, onActivate, onResume, onClose, onCloseTab, onNew, onRefresh }) {
+export default function SessionPicker({ sessions, tabs, onActivate, onResume, onClose, onCloseTab, onNew, onRefresh, onDelete, onDeleteAll }) {
   const t = useT()
   const [query, setQuery] = useState('')
+  const [confirming, setConfirming] = useState(false)
+  const [deleting, setDeleting] = useState(() => new Set())
+
+  const cancelConfirm = () => {
+    if (confirming) {
+      setConfirming(false)
+      return true // consumed: the picker stays open
+    }
+    return false
+  }
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape' && !cancelConfirm()) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, confirming])
+
+  // A row leaves the list once the host's snapshot/sessions arrive; drop stale "deleting" marks.
+  useEffect(() => {
+    setDeleting((prev) => {
+      const live = new Set((Array.isArray(sessions) ? sessions : []).map((s) => s.sessionId))
+      const next = new Set([...prev].filter((id) => live.has(id)))
+      return next.size === prev.size ? prev : next
+    })
+  }, [sessions])
+
+  const askDelete = (sessionId) => {
+    setDeleting((prev) => new Set(prev).add(sessionId))
+    onDelete(sessionId)
+  }
 
   const now = Date.now()
   const q = query.trim().toLowerCase()
@@ -36,7 +65,7 @@ export default function SessionPicker({ sessions, tabs, onActivate, onResume, on
     <div
       class="modal-backdrop"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose()
+        if (e.target === e.currentTarget && !cancelConfirm()) onClose()
       }}
     >
       <div class="modal" role="dialog" aria-modal="true" aria-label={t('sessions.title')} data-session-picker>
@@ -47,6 +76,13 @@ export default function SessionPicker({ sessions, tabs, onActivate, onResume, on
               <path d="M13 8a5 5 0 1 1-1.5-3.6M13 3.5V6h-2.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none" />
             </svg>
           </button>
+          {total > 0 && (
+            <button class="icon-btn" data-action="clear-history" aria-label={t('sessions.clear')} title={t('sessions.clear')} disabled={confirming} onClick={() => setConfirming(true)}>
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                <path d="M2.5 4.5h11M6 2.5h4M4 4.5l.7 8.3a1 1 0 0 0 1 .7h4.6a1 1 0 0 0 1-.7L12 4.5M6.5 7v3.5M9.5 7v3.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+              </svg>
+            </button>
+          )}
           <button class="icon-btn" aria-label={t('sessions.close')} title={t('sessions.close')} onClick={onClose}>
             ×
           </button>
@@ -54,6 +90,28 @@ export default function SessionPicker({ sessions, tabs, onActivate, onResume, on
         <div class="modal-filter">
           <input class="modal-filter-input" type="search" aria-label={t('sessions.filter')} placeholder={t('sessions.filter')} value={query} onInput={(e) => setQuery(e.currentTarget.value)} />
         </div>
+        {confirming ? (
+          <div class="modal-list" data-confirm="true">
+            <div class="modal-confirm" role="alertdialog" aria-label={t('sessions.clear')}>
+              <span class="modal-confirm-text">{t('sessions.clearConfirm')}</span>
+              <div class="modal-confirm-actions">
+                <button
+                  class="btn btn-danger"
+                  data-action="delete-all"
+                  onClick={() => {
+                    setConfirming(false) // back to the list, which shows the empty state once the snapshot lands
+                    onDeleteAll()
+                  }}
+                >
+                  {t('sessions.deleteAll')}
+                </button>
+                <button class="btn btn-secondary" data-action="cancel-delete-all" onClick={() => setConfirming(false)}>
+                  {t('sessions.cancel')}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
         <div class="modal-list" data-groups={groups.length} data-open-rows={openTabs.length}>
           {!hasTabs && (
             <button
@@ -103,28 +161,49 @@ export default function SessionPicker({ sessions, tabs, onActivate, onResume, on
               </div>
               {g.items.map((s) => {
                 const openTab = s.open ? tabs.find((tb) => tb.sessionId === s.sessionId) : null
+                const title = s.title || s.sessionId
+                const isDeleting = deleting.has(s.sessionId)
                 return (
-                  <button
-                    class="session-row"
+                  <div
+                    class="session-row session-row-history"
                     key={s.sessionId}
                     data-session={s.sessionId}
                     data-open={s.open ? 'true' : 'false'}
+                    data-deleting={isDeleting ? 'true' : 'false'}
                     title={s.cwd}
-                    onClick={() => {
-                      onClose()
-                      if (openTab) onActivate(openTab.tabId)
-                      else onResume(s.sessionId)
-                    }}
                   >
-                    <span class="session-title">{s.title || s.sessionId}</span>
-                    {s.open && <span class="badge">{t('sessions.openBadge')}</span>}
-                    {s.time && <span class="session-time">{s.time}</span>}
-                  </button>
+                    <button
+                      class="session-row-main"
+                      disabled={isDeleting}
+                      onClick={() => {
+                        onClose()
+                        if (openTab) onActivate(openTab.tabId)
+                        else onResume(s.sessionId)
+                      }}
+                    >
+                      <span class="session-title">{isDeleting ? t('sessions.deleting') : title}</span>
+                      {s.open && !isDeleting && <span class="badge">{t('sessions.openBadge')}</span>}
+                      {s.time && !isDeleting && <span class="session-time">{s.time}</span>}
+                    </button>
+                    <button
+                      class="session-row-close session-row-trash"
+                      data-action="delete-session"
+                      aria-label={t('sessions.delete', { title })}
+                      title={t('sessions.deleteTip')}
+                      disabled={isDeleting}
+                      onClick={() => askDelete(s.sessionId)}
+                    >
+                      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                        <path d="M2.5 4.5h11M6 2.5h4M4 4.5l.7 8.3a1 1 0 0 0 1 .7h4.6a1 1 0 0 0 1-.7L12 4.5M6.5 7v3.5M9.5 7v3.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+                      </svg>
+                    </button>
+                  </div>
                 )
               })}
             </section>
           ))}
         </div>
+        )}
       </div>
     </div>
   )

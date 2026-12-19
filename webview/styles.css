@@ -237,6 +237,17 @@ button:disabled {
   color: var(--dsw-label-secondary);
 }
 
+/* destructive action (clear-history confirmation) */
+.btn-danger {
+  background: var(--dsw-state-error);
+  color: var(--dsw-bg-base); /* ink on the error fill: 5.1:1 dark / 5.1:1 light */
+  font-weight: 500;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dsw-state-error) 85%, var(--dsw-label-primary));
+}
+
 .btn-send {
   min-width: 72px;
 }
@@ -1509,6 +1520,41 @@ a:hover {
 .session-row-close:hover {
   background: var(--dsw-interactive-bg-hover);
   color: var(--dsw-label-primary);
+}
+
+/* history rows: main area + trash (≥24px target); "deleting…" dims the row */
+.session-row-history {
+  padding: 0 0 0 8px;
+}
+
+.session-row-trash {
+  color: var(--dsw-label-caption);
+}
+
+.session-row-trash:hover:not(:disabled) {
+  color: var(--dsw-state-error);
+}
+
+.session-row[data-deleting='true'] {
+  opacity: 0.55;
+}
+
+.modal-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 12px;
+}
+
+.modal-confirm-text {
+  color: var(--dsw-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.modal-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .session-new {

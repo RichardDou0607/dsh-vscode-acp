@@ -107,6 +107,13 @@ export default {
   'sessions.openBadge': 'Open',
   'sessions.openGroup': 'Open sessions',
   'sessions.closeTab': 'Close {title}',
+  'sessions.delete': 'Delete session {title}',
+  'sessions.deleteTip': 'Remove from history (also deletes the persisted files)',
+  'sessions.deleting': 'deleting…',
+  'sessions.clear': 'Clear history',
+  'sessions.clearConfirm': 'Delete every session in history? This also deletes the persisted files under ~/.dsh/sessions and closes open tabs.',
+  'sessions.deleteAll': 'Delete all',
+  'sessions.cancel': 'Cancel',
   'sessions.unknownFolder': 'Other',
   'sessions.cwdTitle': 'Folder: {cwd}',
   // relative time (history list)

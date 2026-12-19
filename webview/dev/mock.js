@@ -392,6 +392,11 @@
   const at = (ago) => Date.now() - ago
   const sessions = [
     { sessionId: 'sess-1', cwd: CWD, folder: 'dsh-vscode-acp', title: 'Build the webview', open: true, updatedAt: at(20 * 1000) },
+    // every open tab is in the global history (open = true), like the real host
+    { sessionId: 'sess-2', cwd: CWD, folder: 'dsh-vscode-acp', title: 'Clean up the spike workspace', open: true, updatedAt: at(5 * MIN) },
+    { sessionId: 'sess-3', cwd: CWD, folder: 'dsh-vscode-acp', title: 'Run the migration script', open: true, updatedAt: at(8 * MIN) },
+    { sessionId: 'sess-4', cwd: CWD, folder: 'dsh-vscode-acp', title: 'Remove the probe scratch files', open: true, updatedAt: at(11 * MIN) },
+    { sessionId: 'sess-5', cwd: CWD, folder: 'dsh-vscode-acp', title: 'Review the handshake plan', open: true, updatedAt: at(14 * MIN) },
     { sessionId: 'sess-9a', cwd: CWD, folder: 'dsh-vscode-acp', title: 'Why does session/list omit the active session?', open: false, updatedAt: at(3 * MIN) },
     { sessionId: 'sess-7c', cwd: '/Users/richard_dou/Projects/other', folder: 'other', title: 'Add the IDE MCP server', open: false, updatedAt: at(1 * DAY + 2 * HOUR) },
     { sessionId: 'sess-3b', cwd: '/Users/richard_dou/Desktop/插件工厂/research', folder: 'research', title: 'Claude Code IDE protocol notes', open: false, updatedAt: at(26 * HOUR) },
@@ -632,6 +637,32 @@
         snapshot()
         break
       }
+      case 'deleteSession': {
+        // Host: close an open tab, remove the persisted directory, answer snapshot + sessions.
+        const index = tabs.findIndex((tb) => tb.sessionId === msg.sessionId)
+        if (index !== -1) {
+          tabs.splice(index, 1)
+          if (!tabs.some((tb) => tb.tabId === activeTabId)) activeTabId = tabs[Math.min(index, tabs.length - 1)]?.tabId ?? null
+        }
+        const si = sessions.findIndex((x) => x.sessionId === msg.sessionId)
+        if (si !== -1) sessions.splice(si, 1)
+        record('⚙', { type: 'deleteSession', sessionId: msg.sessionId, tabsLeft: tabs.length })
+        setTimeout(() => {
+          snapshot()
+          send({ type: 'sessions', sessions })
+        }, 150) // a little latency so the row's "deleting…" state is observable
+        break
+      }
+      case 'deleteAllSessions':
+        tabs.splice(0, tabs.length)
+        sessions.splice(0, sessions.length)
+        activeTabId = null
+        record('⚙', { type: 'deleteAllSessions' })
+        setTimeout(() => {
+          snapshot()
+          send({ type: 'sessions', sessions })
+        }, 150)
+        break
       case 'refreshSessions':
         send({ type: 'sessions', sessions })
         toast('info', 'Sessions refreshed')
