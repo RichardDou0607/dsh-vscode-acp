@@ -10,8 +10,9 @@ const CONFIG_LABEL_KEY = { model: 'config.model', reasoning_effort: 'config.effo
  * `state` is 'live' | 'cached' | 'pending' (see pickers.js): non-live states show a small
  * dot with a tooltip ("cached list" / "applied once the session is ready").
  * `openNonce` bumps when a `/model` or `/effort` command asks the dropdown to open.
+ * `hideLabel` drops the caption (the composer's model pill carries the two selects side by side).
  */
-export default function Picker({ option, list, value, state = 'live', onPick, openNonce = 0 }) {
+export default function Picker({ option, list, value, state = 'live', onPick, openNonce = 0, hideLabel = false }) {
   const t = useT()
   const ref = useRef(null)
 
@@ -41,7 +42,7 @@ export default function Picker({ option, list, value, state = 'live', onPick, op
 
   return (
     <label class="picker" data-state={state} title={label}>
-      <span class="picker-label">{label}</span>
+      {!hideLabel && <span class="picker-label">{label}</span>}
       {statusTitle && <span class="picker-dot" data-state={state} title={statusTitle} aria-label={statusTitle} role="img" />}
       <select ref={ref} value={known ? value : ''} onChange={(e) => onPick(e.currentTarget.value)} aria-label={label} title={statusTitle ?? undefined}>
         {!known && (
@@ -68,18 +69,5 @@ function renderOption(o) {
     <option key={o.value} value={o.value} title={o.description}>
       {o.name || o.value}
     </option>
-  )
-}
-
-/**
- * Placeholder while a fresh tab's runtime session is still being created and no cached
- * list exists: a disabled ghost control with a pulsing skeleton bar.
- */
-export function PickerSkeleton({ label }) {
-  return (
-    <span class="picker picker-skeleton" data-skeleton aria-disabled="true" title={label}>
-      <span class="picker-label">{label}</span>
-      <span class="skeleton-bar" aria-hidden="true" />
-    </span>
   )
 }

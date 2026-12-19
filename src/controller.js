@@ -31,6 +31,7 @@ import { createPatchCoalescer } from './webview/coalesce.js'
 import { attachBridgeServer } from './bridge/server.js'
 import { createT, resolveLocale } from './i18n.js'
 import { FROM_WEBVIEW, FROM_HOST, RUNTIME_STATE, TAB_STATUS, BANNER_ACTION, PERMISSION_MODE, BRIDGE, THEME } from './shared/protocol.js'
+import { validateImages, IMAGE_MAX_COUNT } from './shared/images.js'
 import { childEnv } from './runtime/env.js'
 
 const STATE_KEY = 'dshAcp.registry'
@@ -43,6 +44,8 @@ const SESSION_CONNECTING_NOTICE_MS = 3_000
 const TOKEN_KEY = 'dshAcp.ideMcpToken'
 const ACCEPTED_KEY = 'dshAcp.acceptedChanges'
 const DOCS_URL = 'https://github.com/deepseek-ai/deepseek-harness'
+/** `validateImages().reason` → host toast key. */
+const IMAGE_REJECT_KEY = { type: 'toast.imageBadType', data: 'toast.imageBadData', 'too-large': 'toast.imageTooLarge', 'too-many': 'toast.tooManyImages' }
 const execFileAsync = promisify(execFile)
 
 export class Controller {
@@ -707,11 +710,23 @@ export class Controller {
     return { openFile, selection }
   }
 
-  async sendPrompt(tabId, text) {
+  async sendPrompt(tabId, text, images = []) {
     const tab = this.#tab(tabId)
     if (!tab) return
     if (this.runtime.state !== RUNTIME_STATE.READY || !this.acp?.connected) { this.#toast('warn', this.t('toast.runtimeNotConnected')); return }
     if (tab.inFlight) { this.#toast('warn', this.t('toast.turnRunning')); return }
+    const textBody = String(text ?? '').trim()
+    // Images are validated before anything else: a rejected image must not even create the session.
+    let imgs = []
+    if (Array.isArray(images) && images.length) {
+      const checked = validateImages(images)
+      if (!checked.ok) { this.#toast('warn', this.t(IMAGE_REJECT_KEY[checked.reason] ?? 'toast.imageRejected', { name: checked.name, n: IMAGE_MAX_COUNT })); return }
+      imgs = checked.images
+      // `promptCapabilities.image` is decided by the runtime at initialize from the profile's default
+      // model (dsh-acp: supportsAcpImagePrompts); a block sent anyway is refused with "not advertised".
+      if (!this.acp.features?.prompt?.image) { this.#toast('warn', this.t('toast.imagesUnsupported')); return }
+    }
+    if (!textBody && !imgs.length) return
     try {
       const ensured = await this.#ensureSession(tabId)
       let current = ensured ?? tab
@@ -720,18 +735,19 @@ export class Controller {
       const queuedNow = Object.entries(current.pendingConfig ?? {})
       if (queuedNow.length && current.sessionId) { await this.#applyConfigWithRetry(tabId, queuedNow[0][0], queuedNow[0][1], { attempts: 1 }); current = this.#tab(tabId) ?? current }
       const ctx = this.editorContext(current)
-      const fullText = buildPromptText(text, ctx)
+      const fullText = buildPromptText(textBody, ctx)
       const attachments = []
       if (ctx.selection?.text) attachments.push({ kind: 'selection', path: ctx.selection.path, lines: ctx.selection.endLine - ctx.selection.startLine + 1 })
       if (ctx.openFile) attachments.push({ kind: 'file', path: ctx.openFile.path, lines: null })
-      current = setUserMessage(current, text, attachments)
+      for (const img of imgs) attachments.push({ kind: 'image', path: img.name, lines: null })
+      current = setUserMessage(current, textBody, attachments)
       if (current.title !== tab.title) { this.titles.set(current.sessionId, current.title); this.registry.setTitle(tabId, current.title); await this.globalState.update(TITLES_KEY, Object.fromEntries(this.titles)); this.#rememberSession(current.sessionId, { title: current.title }) }
       this.registry.setInFlight(tabId, true)
       this.tabs.set(tabId, current)
       this.#persist(); this.#broadcastTab(tabId); this.#refreshSessions()
 
       const sessionId = current.sessionId
-      const result = await this.acp.prompt({ sessionId, text: fullText })
+      const result = await this.acp.prompt({ sessionId, text: fullText, images: imgs })
       const after = this.tabs.get(tabId)
       if (after && after.sessionId === sessionId) { this.tabs.set(tabId, endTurn(after, result.stopReason)); this.registry.setInFlight(tabId, false); this.#persist(); this.#broadcastTab(tabId) }
     } catch (error) {
@@ -799,6 +815,13 @@ export class Controller {
     } catch (error) { const e = classifyError(error); this.log.warn(`set_config ${configId} failed: ${e.kind} ${e.message}`); this.#toast('error', userMessage(e, this.t)) }
   }
 
+  /** Composer "权限" picker: persist `dshAcp.permissionMode`; the config listener applies it (policy, banner, snapshot). */
+  async setPermissionMode(mode) {
+    if (!Object.values(PERMISSION_MODE).includes(mode)) return false
+    await vscode.workspace.getConfiguration('dshAcp').update('permissionMode', mode, vscode.ConfigurationTarget.Global)
+    return true
+  }
+
   // ───────────────────────── sessions list ─────────────────────────
 
   /** Session list for the history picker: open tabs ∪ global index (every folder) ∪ the runtime's list for this cwd. */
@@ -821,7 +844,7 @@ export class Controller {
   // ───────────────────────── webview plumbing ─────────────────────────
 
   attachWebview(webview, extensionUri) {
-    const bridge = new WebviewBridge({ webview, extensionUri, onMessage: (msg) => this.#onWebviewMessage(bridge, msg), onError: (error) => this.log.error(`webview message handler failed: ${error.message}`) })
+    const bridge = new WebviewBridge({ webview, extensionUri, onMessage: (msg) => this.handleWebviewMessage(bridge, msg), onError: (error) => this.log.error(`webview message handler failed: ${error.message}`) })
     this.bridges.add(bridge)
     return {
       bridge,
@@ -829,10 +852,13 @@ export class Controller {
     }
   }
 
-  async #onWebviewMessage(bridge, msg) {
+  /** One webview → host message (docs/webview-protocol.md §Webview → host). Public so tests can drive it. */
+  async handleWebviewMessage(bridge, msg) {
     switch (msg.type) {
-      case FROM_WEBVIEW.READY: this.#send(bridge, this.#snapshot()); break
-      case FROM_WEBVIEW.PROMPT: this.sendPrompt(msg.tabId, String(msg.text ?? '')); break
+      // The editor VS Code restored on startup predates this controller: no editor event has fired yet,
+      // so the first snapshot must read the active editor itself (feedback: "刚打开时当前文件没进会话框").
+      case FROM_WEBVIEW.READY: this.#pushActiveFile(); this.#send(bridge, this.#snapshot()); break
+      case FROM_WEBVIEW.PROMPT: this.sendPrompt(msg.tabId, String(msg.text ?? ''), Array.isArray(msg.images) ? msg.images : []); break
       case FROM_WEBVIEW.CANCEL: this.stopTurn(msg.tabId); break
       case FROM_WEBVIEW.PERMISSION: this.answerPermission(msg.tabId, msg.requestId, msg.optionId, Boolean(msg.rememberKind)); break
       case FROM_WEBVIEW.NEW_SESSION: this.newSession(); break
@@ -843,6 +869,7 @@ export class Controller {
       case FROM_WEBVIEW.OPEN_FILE: this.#openFile(msg.path, msg.line); break
       case FROM_WEBVIEW.ANSWER_QUESTION: this.answerQuestion(msg.tabId, msg.requestId, msg.answers); break
       case FROM_WEBVIEW.SET_THEME: this.setTheme(msg.theme); break
+      case FROM_WEBVIEW.SET_PERMISSION_MODE: this.setPermissionMode(msg.mode); break
       case FROM_WEBVIEW.DELETE_SESSION: this.deleteSession(msg.sessionId).catch((e) => this.#toast('error', userMessage(classifyError(e), this.t))); break
       case FROM_WEBVIEW.DELETE_ALL_SESSIONS: this.deleteAllSessions().then(() => this.#toast('info', this.t('history.cleared'))).catch((e) => this.#toast('error', userMessage(classifyError(e), this.t))); break
       case FROM_WEBVIEW.SET_ATTACH_ACTIVE_FILE: { const t = this.#tab(msg.tabId); if (t) { this.tabs.set(msg.tabId, setAttachActiveFile(t, msg.attach)); this.#broadcastTab(msg.tabId) } break }
@@ -893,7 +920,7 @@ export class Controller {
   // ───────────────────────── broadcasting ─────────────────────────
 
   #snapshot() {
-    return { type: FROM_HOST.SNAPSHOT, runtime: this.runtime, tabs: [...this.tabs.values()], activeTabId: this.registry.activeTabId, sessions: this.sessions ?? [], settings: { locale: this.locale, theme: this.settings().theme, permissionMode: this.policy.mode, attachOpenFile: this.settings().attachOpenFile, attachSelection: this.settings().attachSelection, cachedConfigOptions: this.configCache.get(this.resolved?.version ?? '') ?? null, activeFile: this.activeFile } }
+    return { type: FROM_HOST.SNAPSHOT, runtime: this.runtime, tabs: [...this.tabs.values()], activeTabId: this.registry.activeTabId, sessions: this.sessions ?? [], settings: { locale: this.locale, theme: this.settings().theme, permissionMode: this.policy.mode, attachOpenFile: this.settings().attachOpenFile, attachSelection: this.settings().attachSelection, cachedConfigOptions: this.configCache.get(this.resolved?.version ?? '') ?? null, activeFile: this.activeFile, imagePrompts: this.acp?.features?.prompt?.image === true } }
   }
 
   #broadcast(msg) { for (const b of this.bridges) b.post(msg).catch((e) => this.log.debug(`postMessage failed: ${e.message}`)) }

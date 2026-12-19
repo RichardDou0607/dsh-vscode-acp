@@ -17,6 +17,8 @@ export const FROM_WEBVIEW = Object.freeze({
   ANSWER_QUESTION: 'answerQuestion',
   SET_THEME: 'setTheme',
   SET_ATTACH_ACTIVE_FILE: 'setAttachActiveFile',
+  /** Composer "权限" picker: writes `dshAcp.permissionMode` (the existing config-change path applies it). */
+  SET_PERMISSION_MODE: 'setPermissionMode',
   DELETE_SESSION: 'deleteSession',
   DELETE_ALL_SESSIONS: 'deleteAllSessions',
 })

@@ -13,6 +13,7 @@
 import * as vscode from 'vscode'
 import { writeFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { deflateSync } from 'node:zlib'
 import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 
@@ -24,6 +25,59 @@ const logLines = []
 const steps = []
 const t0 = Date.now()
 const log = (line) => { logLines.push(`${Date.now() - t0}ms ${line}`); console.log('[smoke] ' + line) }
+
+/** Minimal solid-colour PNG encoder (no deps): signature + IHDR + IDAT(zlib) + IEND, CRC32 by table. */
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n
+  for (let k = 0; k < 8; k++) c = c & 1 ? (0xedb88320 ^ (c >>> 1)) : c >>> 1
+  return c >>> 0
+})
+const crc32 = (buf) => {
+  let c = 0xffffffff
+  for (const byte of buf) c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8)
+  return (c ^ 0xffffffff) >>> 0
+}
+const pngChunk = (type, data) => {
+  const len = Buffer.alloc(4)
+  len.writeUInt32BE(data.length)
+  const body = Buffer.concat([Buffer.from(type, 'ascii'), data])
+  const crc = Buffer.alloc(4)
+  crc.writeUInt32BE(crc32(body))
+  return Buffer.concat([len, body, crc])
+}
+function solidPng(width, height, [r, g, b]) {
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(width, 0)
+  ihdr.writeUInt32BE(height, 4)
+  ihdr[8] = 8 // bit depth
+  ihdr[9] = 2 // colour type RGB
+  const row = Buffer.alloc(1 + width * 3)
+  for (let x = 0; x < width; x++) row.set([r, g, b], 1 + x * 3)
+  const raw = Buffer.concat(Array.from({ length: height }, () => row))
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(raw)), pngChunk('IEND', Buffer.alloc(0))])
+}
+// 512 px on purpose: GLM describes a 64 px solid swatch as something else (tiny-image quirk upstream), 512 is named correctly.
+const RED_PNG = solidPng(512, 512, [220, 30, 30])
+/** A webview stand-in: records everything the host posts (snapshots, toasts, activeFile). */
+const fakeBridge = () => {
+  const posted = []
+  return { posted, post: (m) => { posted.push(m); return Promise.resolve(true) } }
+}
+/** Send one red PNG through the controller and require the model to name the colour. */
+async function imageRoundTrip(controller, { waitFor, tabId = null } = {}) {
+  const id = tabId ?? controller.newSession()
+  await waitFor(() => controller.tabs.get(id)?.sessionId, { label: 'image turn session', timeoutMs: 30_000 })
+  const from = controller.tabs.get(id).items.length
+  await controller.sendPrompt(id, '这张图片主要是什么颜色？只回答一个表示颜色的词。', [{ name: 'red.png', mimeType: 'image/png', data: RED_PNG.toString('base64') }])
+  await waitFor(() => !controller.tabs.get(id).inFlight, { label: 'image turn to finish', timeoutMs: 180_000 })
+  const tab = controller.tabs.get(id)
+  if (tab.status !== 'idle') throw new Error(`image turn ended in ${tab.status}: ${tab.error}`)
+  const reply = tab.items.slice(from).filter((i) => i.kind === 'assistant').at(-1)?.text ?? ''
+  if (!/红|red/i.test(reply)) throw new Error(`reply does not name the colour: ${JSON.stringify(reply.slice(0, 200))}`)
+  const user = tab.items.slice(from).find((i) => i.kind === 'user')
+  if (!user?.attachments?.some((a) => a.kind === 'image' && a.path === 'red.png')) throw new Error(`user bubble lacks the image marker: ${JSON.stringify(user?.attachments)}`)
+  return { tabId: id, imagePrompts: controller.acp.features.prompt.image, bytes: RED_PNG.length, model: tab.config.model, reply: reply.slice(0, 80) }
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 async function waitFor(predicate, { timeoutMs = 120_000, label = 'condition', every = 100 } = {}) {
@@ -124,6 +178,10 @@ export async function run() {
         const files = controller.tabs.get(id).changedFiles.map((f) => `${f.kind}:${f.display}`)
         if (!files.some((f) => /installed-check\.txt/.test(f))) throw new Error(`installed-check.txt missing: ${files.join(', ')}`)
         return { changedFiles: files }
+      })
+      await step('installed: image prompt round trip on the real ~/.dsh (needs an image-capable default route in the vscode profile)', async () => {
+        if (controller.acp.features.prompt.image !== true) return { skipped: 'promptCapabilities.image=false — the acp row of ~/.dsh/profiles/vscode/cordis.patch.yml has no image-capable provider/model' }
+        return imageRoundTrip(controller, { waitFor })
       })
       report.ok = true
       return
@@ -523,6 +581,77 @@ export async function run() {
       } finally { await cfg.update('permissionMode', 'ask', vscode.ConfigurationTarget.Global) }
     })
 
+    await step('startup: a webview that says ready gets the open editor as activeFile even though no editor event ever fired (feedback: 刚打开时当前文件没进会话框)', async () => {
+      const readme = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'README.md')
+      await vscode.window.showTextDocument(readme)
+      const fake = fakeBridge()
+      controller.bridges.add(fake)
+      try {
+        // Reproduce the first-open condition: the controller was constructed after VS Code restored the
+        // editor, so it has never seen an editor event and still holds `activeFile = null`.
+        controller.activeFile = null
+        await controller.handleWebviewMessage(fake, { type: 'ready' })
+        const snap = fake.posted.find((m) => m.type === 'snapshot')
+        const live = fake.posted.find((m) => m.type === 'activeFile')
+        if (!snap) throw new Error('ready was not answered with a snapshot')
+        if (!snap.settings.activeFile || !/README\.md$/.test(snap.settings.activeFile.path)) throw new Error(`snapshot.settings.activeFile is not the open editor: ${JSON.stringify(snap.settings.activeFile)}`)
+        if (!live || live.activeFile?.path !== snap.settings.activeFile.path) throw new Error(`no live activeFile push alongside the snapshot: ${JSON.stringify(live)}`)
+        if (snap.settings.imagePrompts !== false) throw new Error(`the acp profile must report imagePrompts=false: ${snap.settings.imagePrompts}`)
+        if (snap.settings.permissionMode !== 'ask') throw new Error(`snapshot.permissionMode should be ask: ${snap.settings.permissionMode}`)
+        return { activeFile: snap.settings.activeFile, imagePrompts: snap.settings.imagePrompts, permissionMode: snap.settings.permissionMode }
+      } finally { controller.bridges.delete(fake) }
+    })
+
+    await step('permission picker: setPermissionMode persists dshAcp.permissionMode, policy + banner follow, snapshot echoes it, junk is ignored', async () => {
+      const fake = fakeBridge()
+      controller.bridges.add(fake)
+      const cfg = vscode.workspace.getConfiguration('dshAcp')
+      try {
+        const before = controller.policy.mode
+        await controller.handleWebviewMessage(fake, { type: 'setPermissionMode', mode: 'allowSameKind' })
+        await waitFor(() => controller.policy.mode === 'allowSameKind', { label: 'policy allowSameKind', timeoutMs: 10_000 })
+        // A WorkspaceConfiguration is a snapshot of when it was obtained — read back through a fresh one.
+        const written = vscode.workspace.getConfiguration('dshAcp').get('permissionMode')
+        if (written !== 'allowSameKind') throw new Error(`setting not written: ${written}`)
+        const echoed = fake.posted.filter((m) => m.type === 'snapshot').at(-1)
+        if (echoed?.settings?.permissionMode !== 'allowSameKind') throw new Error(`snapshot did not echo the mode: ${JSON.stringify(echoed?.settings?.permissionMode)}`)
+        if (controller.runtime.banner?.text?.startsWith('Auto-approve')) throw new Error('allowSameKind must not raise the auto banner')
+        await controller.handleWebviewMessage(fake, { type: 'setPermissionMode', mode: 'auto' })
+        await waitFor(() => controller.policy.mode === 'auto' && controller.runtime.banner?.text?.startsWith('Auto-approve'), { label: 'auto mode + banner', timeoutMs: 10_000 })
+        await controller.handleWebviewMessage(fake, { type: 'setPermissionMode', mode: 'ask' })
+        await waitFor(() => controller.policy.mode === 'ask' && !controller.runtime.banner?.text?.startsWith('Auto-approve'), { label: 'back to ask, banner gone', timeoutMs: 10_000 })
+        // handleWebviewMessage is a fire-and-forget dispatcher; the public method carries the return contract.
+        const accepted = await controller.setPermissionMode('nonsense')
+        if (accepted !== false || controller.policy.mode !== 'ask') throw new Error(`an unknown mode must be ignored: ${accepted} ${controller.policy.mode}`)
+        return { before, setting: written, final: controller.policy.mode, bannerAfterAsk: controller.runtime.banner?.text ?? null }
+      } finally { controller.bridges.delete(fake); await cfg.update('permissionMode', 'ask', vscode.ConfigurationTarget.Global) }
+    })
+
+    await step('images on a runtime without image input (acp profile): refused before any ACP call — toast, tab untouched; invalid images the same way', async () => {
+      if (controller.acp.features.prompt.image !== false) throw new Error(`expected image:false on the acp profile, got ${JSON.stringify(controller.acp.features.prompt)}`)
+      const fake = fakeBridge()
+      controller.bridges.add(fake)
+      const original = controller.acp.prompt.bind(controller.acp.prompt)
+      const calls = []
+      controller.acp.prompt = async (p) => { calls.push(p); return original(p) }
+      try {
+        const before = controller.tabs.get(tabId).items.length
+        await controller.sendPrompt(tabId, 'what is in this picture?', [{ name: 'red.png', mimeType: 'image/png', data: RED_PNG.toString('base64') }])
+        await controller.sendPrompt(tabId, 'bad type', [{ name: 'x.svg', mimeType: 'image/svg+xml', data: RED_PNG.toString('base64') }])
+        await controller.sendPrompt(tabId, 'too many', Array.from({ length: 21 }, (_, i) => ({ name: `p${i}.png`, mimeType: 'image/png', data: RED_PNG.toString('base64') })))
+        await sleep(100)
+        if (calls.length) throw new Error(`the runtime was called ${calls.length}x despite image:false`)
+        const tab = controller.tabs.get(tabId)
+        if (tab.inFlight || tab.items.length !== before) throw new Error(`the tab changed: inFlight=${tab.inFlight}, items ${before} → ${tab.items.length}`)
+        const toasts = fake.posted.filter((m) => m.type === 'toast').map((m) => `${m.level}: ${m.text}`)
+        if (toasts.length !== 3) throw new Error(`expected 3 toasts, got ${JSON.stringify(toasts)}`)
+        if (!/does not accept images/.test(toasts[0])) throw new Error(`first toast should explain the runtime: ${toasts[0]}`)
+        if (!/not a PNG/.test(toasts[1])) throw new Error(`second toast should name the type: ${toasts[1]}`)
+        if (!/at most 20/.test(toasts[2])) throw new Error(`third toast should name the count: ${toasts[2]}`)
+        return { acpCalls: calls.length, toasts }
+      } finally { controller.acp.prompt = original; controller.bridges.delete(fake) }
+    })
+
     await step('Review Session Changes opens a read-only diff document listing the accepted files', async () => {
       const doc = await controller.reviewChanges()
       if (!doc || doc.languageId !== 'diff') throw new Error(`expected a diff document, got ${doc?.languageId}`)
@@ -709,6 +838,34 @@ export async function run() {
       if (!files.some((f) => /smoke-bash\.txt/.test(f.path))) throw new Error(`bash-made file missing: ${files.map((f) => f.path).join(', ')}`)
       if (!files.some((f) => /smoke-tool\.txt/.test(f.path))) throw new Error(`tool-made file missing: ${files.map((f) => f.path).join(', ')}`)
       return { changedFiles: files.map((f) => `${f.kind ?? '?'}:${f.display}`) }
+    })
+
+    await step('images end to end: an image-capable default route makes the runtime advertise image input and GLM names the colour of a pasted red PNG', async () => {
+      // dsh-acp decides `promptCapabilities.image` at initialize from the acp row's provider/model (the
+      // dsh-acp-app bundle hard-codes deepseek-v4-flash). Reuse the GLM provider block from the real
+      // vscode profile (linked credentials already sit in the isolated home) and override that row.
+      const realPatch = join(homedir(), '.dsh', 'profiles', 'vscode', 'cordis.patch.yml')
+      const real = existsSync(realPatch) ? readFileSync(realPatch, 'utf8') : ''
+      const glm = real.split(/^(?=- id: )/m).find((s) => /^- id: llm-pi-ai\b/.test(s))
+      if (!glm) return { skipped: 'no `llm-pi-ai` provider block in ~/.dsh/profiles/vscode/cordis.patch.yml — image e2e not run' }
+      const patchPath = join(isolatedHome.home, 'profiles', 'vscode', 'cordis.patch.yml')
+      let patch = existsSync(patchPath) ? readFileSync(patchPath, 'utf8') : ''
+      if (/^\s*\[\]\s*$/m.test(patch)) patch = patch.replace(/^\s*\[\]\s*$/m, '') // the derived profile starts as a `[]` line under three comment lines; items are appended below
+      patch = `${patch.replace(/\s*$/, '')}\n\n${glm.trimEnd()}\n\n# dsh-vscode-acp smoke: image-capable default route for the ACP bridge (promptCapabilities.image)\n- id: acp\n  config:\n    provider: zai-coding-cn\n    model: glm-5.4\n`
+      writeFileSync(patchPath, patch)
+      const env = { ...process.env, DSH_HOME: isolatedHome.home }
+      const dump = execFileSync('dsh', ['--profile', 'vscode', '--dump-config'], { env, encoding: 'utf8' })
+      if (!/zai-coding-cn/.test(dump) || !/glm-5\.4/.test(dump)) throw new Error('the acp override did not make it into the composed config')
+      const previousHome = process.env.DSH_HOME
+      process.env.DSH_HOME = isolatedHome.home
+      try {
+        await cfg.update('profile', 'vscode', vscode.ConfigurationTarget.Global)
+        await controller.stop()
+        await controller.start()
+        await waitFor(() => controller.runtime.state === 'ready', { label: 'image-capable runtime ready', timeoutMs: 90_000 })
+      } finally { if (previousHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = previousHome }
+      if (controller.acp.features.prompt.image !== true) throw new Error(`runtime still reports image:false — profile patch not applied? ${JSON.stringify(controller.acp.features.prompt)}`)
+      return imageRoundTrip(controller, { waitFor })
     })
 
     await step('back on the acp profile: no companion, bridge disconnected, chat still works (plain behaviour preserved)', async () => {

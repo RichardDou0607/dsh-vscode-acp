@@ -75,11 +75,15 @@ export function setAttachActiveFile(tab, attach) {
   return patch(tab, { attachActiveFile: Boolean(attach) })
 }
 
-/** User sent a message: append the bubble (with its context attachments, Claude Code style), mark the turn in flight, derive the title (D-16). */
+/**
+ * User sent a message: append the bubble (with its context attachments, Claude Code style), mark the
+ * turn in flight, derive the title (D-16). An image-only message (no text) is still a message.
+ */
 export function setUserMessage(tab, text, attachments = []) {
   const clean = String(text ?? '').trim()
-  if (!clean) return tab
-  const items = [...tab.items, { kind: 'user', id: nextId('u'), text: clean, attachments: attachments.map((a) => ({ path: a.path, lines: a.lines ?? null, kind: a.kind ?? 'file' })) }]
+  const markers = attachments.map((a) => ({ path: a.path, lines: a.lines ?? null, kind: a.kind ?? 'file' }))
+  if (!clean && !markers.some((a) => a.kind === 'image')) return tab
+  const items = [...tab.items, { kind: 'user', id: nextId('u'), text: clean, attachments: markers }]
   // The first user message names the tab (D-16) — "first" means no items yet, independent of the
   // localized default title the controller passed in.
   const titled = tab.items.length === 0 ? setTitle(tab, clean.replace(/\s+/g, ' ')) : tab

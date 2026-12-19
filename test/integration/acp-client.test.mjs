@@ -7,6 +7,8 @@ import { createLogger } from '../../src/log.js'
 import { ERROR_KIND } from '../../src/acp/errors.js'
 
 const fakeAgent = fileURLToPath(new URL('./fake-agent.mjs', import.meta.url))
+/** 1x1 transparent PNG, canonical base64 (what the composer hands over for a pasted image). */
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 const quiet = () => createLogger({ sink: () => {}, trace: false })
 const until = (em, event, ms = 10_000) => new Promise((resolve, reject) => {
   const t = setTimeout(() => reject(new Error(`timeout waiting for ${event}`)), ms)
@@ -39,8 +41,30 @@ test('initialize → feature detection mirrors the rc.4 contract', async () => {
   const { pm, acp, features } = await boot()
   assert.deepEqual(features.session, { close: true, list: true, resume: true })
   assert.equal(features.mcp.http, true)
+  assert.equal(features.prompt.image, false, 'the stock fake agent advertises no image input (like the acp profile)')
   assert.equal(acp.connected, true)
   await pm.stop()
+})
+
+test('prompt with images sends ACP image blocks in wire order (images first, then text) when the runtime advertises image input', async () => {
+  const { pm, acp, updates, features } = await boot({ FAKE_CAPS: 'image' })
+  try {
+    assert.equal(features.prompt.image, true)
+    const { sessionId } = await acp.newSession({ cwd: process.cwd() })
+    const images = [{ mimeType: 'image/png', data: PNG }, { mimeType: 'image/jpeg', data: '/9j/' + PNG }]
+    const r = await acp.prompt({ sessionId, text: 'what is this?', images })
+    assert.deepEqual(r, { stopReason: 'end_turn' })
+    const text = updates.find((u) => u.update.sessionUpdate === 'agent_message_chunk').update.content.text
+    assert.ok(text.startsWith('Done[image:image/png,image:image/jpeg,text]: what is this?'), text)
+  } finally { await pm.stop() }
+})
+
+test('prompt with images on a runtime without image input is refused by the agent exactly like dsh-acp ("not advertised")', async () => {
+  const { pm, acp } = await boot()
+  try {
+    const { sessionId } = await acp.newSession({ cwd: process.cwd() })
+    await assert.rejects(acp.prompt({ sessionId, text: 'x', images: [{ mimeType: 'image/png', data: PNG }] }), (e) => /not advertised/.test(e.message))
+  } finally { await pm.stop() }
 })
 
 test('newSession → prompt → ordered updates (usage, thought, tool_call, tool_call_update, message) → end_turn', async () => {

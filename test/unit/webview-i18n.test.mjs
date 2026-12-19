@@ -1,6 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { checkLocales, translate, normalizeLocale, locales } from '../../webview/src/i18n/index.js'
+
+test('webview string tables: no duplicate keys in the source (an object literal silently keeps only the last one)', () => {
+  // Regression: a new `permission.title` for the picker once shadowed the approval card's title.
+  for (const file of ['en.js', 'zh.js']) {
+    const source = readFileSync(new URL(`../../webview/src/i18n/${file}`, import.meta.url), 'utf8')
+    const seen = new Map()
+    for (const match of source.matchAll(/^\s*'([^']+)':\s/gm)) seen.set(match[1], (seen.get(match[1]) ?? 0) + 1)
+    assert.deepEqual([...seen].filter(([, n]) => n > 1), [], `${file} has duplicate keys`)
+  }
+})
 
 test('webview string tables: en and zh have identical key sets and placeholders (checkLocales reports nothing)', () => {
   const problems = checkLocales()

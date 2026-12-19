@@ -298,3 +298,17 @@ test('pendingConfig and attachActiveFile: choices made before the session exists
   tab = setUserMessage(tab, 'hi')
   assert.equal(tab.attachActiveFile, false, 'survives a new turn')
 })
+
+test('setUserMessage: an image-only message (no text) is still a turn; markers carry kind=image with the file name', () => {
+  const tab = createTab({ tabId: 't-img', cwd: '/w' })
+  const empty = setUserMessage(tab, '   ', [])
+  assert.equal(empty, tab, 'no text and no images → unchanged')
+  const withImages = setUserMessage(tab, '', [{ kind: 'image', path: 'shot.png', lines: null }])
+  assert.equal(withImages.status, 'streaming')
+  assert.equal(withImages.inFlight, true)
+  const item = withImages.items.at(-1)
+  assert.equal(item.kind, 'user')
+  assert.equal(item.text, '')
+  assert.deepEqual(item.attachments, [{ path: 'shot.png', lines: null, kind: 'image' }])
+  assert.equal(withImages.title, createTab({ tabId: 'x', cwd: '/w' }).title, 'an image-only first message keeps the default title (nothing to derive from)')
+})

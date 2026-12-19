@@ -15,7 +15,7 @@ via `acquireVsCodeApi()` once. `dev.html` runs without VS Code and installs a mo
 | `type` | payload | notes |
 | --- | --- | --- |
 | `ready` | — | sent once on load; host answers with a full `snapshot` |
-| `prompt` | `{ tabId, text }` | text is trimmed by the UI; host appends `<ide_opened_file>`/`<ide_selection>` context itself (D-11) |
+| `prompt` | `{ tabId, text, images? }` | text is trimmed by the UI; host appends `<ide_opened_file>`/`<ide_selection>` context itself (D-11). `images: [{ name, mimeType, data }]` — canonical base64 (no `data:` prefix), PNG/JPEG/WebP/GIF, ≤ 10 MB each, ≤ 20 per message (`src/shared/images.js`, validated on both sides). The host refuses the whole prompt with a toast when the runtime did not advertise `promptCapabilities.image` (`settings.imagePrompts === false`); otherwise the blocks go on the wire images-first: `[{type:'image', mimeType, data}…, {type:'text', text}]`. Text may be empty for an image-only message. |
 | `cancel` | `{ tabId }` | stop the in-flight turn |
 | `permission` | `{ tabId, requestId, optionId, rememberKind: boolean }` | answer one approval; `rememberKind=true` asks the policy to auto-allow this tool title for the rest of the session |
 | `newSession` | — | open a fresh tab and make it active |
@@ -29,6 +29,7 @@ via `acquireVsCodeApi()` once. `dev.html` runs without VS Code and installs a mo
 | `answerQuestion` | `{ tabId, requestId, answers: [{ id, selected: string[], custom? }] }` | answer a companion-forwarded agent question (one item per question of the request) |
 | `setTheme` | `{ theme: 'auto' \| 'dark' \| 'light' }` | header sun/moon button; the host persists `dshAcp.theme` and answers with a new `snapshot` (`settings.theme`) |
 | `setAttachActiveFile` | `{ tabId, attach: boolean }` | the composer's "current file" chip × / re-enable; per tab (`tab.attachActiveFile`) |
+| `setPermissionMode` | `{ mode: 'ask' \| 'allowSameKind' \| 'auto' }` | the composer's **Permissions** picker; the host persists `dshAcp.permissionMode` (global) — its config listener applies the policy, raises/lowers the auto-approve banner and answers with a `snapshot` (`settings.permissionMode`). Unknown modes are ignored (`false`). |
 | `deleteSession` | `{ sessionId }` | history row trash: host closes the tab (if open), `session/close`, removes title/index entry and the persisted directory under `DSH_HOME/sessions/<encoded cwd>/<sessionId>/`; answers with `snapshot` + `sessions` |
 | `deleteAllSessions` | `{}` | "清空历史": the same for every session in the index; answers with `snapshot` + `sessions` (empty history) |
 
@@ -47,7 +48,7 @@ sees slash text.
 | `closed` | `{ tabId }` | a tab was closed host-side (command palette, tree) |
 | `activeTab` | `{ tabId }` | active tab changed host-side |
 | `toast` | `{ level: 'info' \| 'warn' \| 'error', text }` | transient notice |
-| `activeFile` | `{ activeFile }` | the active editor changed: `{ path, line, hasSelection, selectionLines, lines, bytes } \| null` (null = no editor / outside the workspace); also in `snapshot.settings.activeFile` |
+| `activeFile` | `{ activeFile }` | the active editor changed: `{ path, line, hasSelection, selectionLines, lines, bytes } \| null` (null = no editor / outside the workspace); also in `snapshot.settings.activeFile`. The host re-reads the active editor when a webview says `ready`, so the **first** snapshot already carries the file VS Code restored on startup (no editor event fires for it). |
 
 Messages are **state, not deltas**: the UI renders `tab` objects as given and
 keeps only UI-local state (input draft, collapsed thoughts, open tool cards) keyed
@@ -62,6 +63,15 @@ picker**; open sessions are listed there (group "已打开 / Open sessions", swi
 close via `closeSession`), followed by the history grouped by `folder` (most recent first). No tab
 strip: tabs never render as chips. The composer carries no "resume" button; the native view toolbar
 only contributes stop / logs / reconnect.
+
+The composer (feedback 2026-12-19, second round) is Claude Code shaped: `[toolbar: usage · changed-files
+chip · runtime chip · bridge dot · model ▾ · effort ▾ · permissions ▾]`, then `[attachment chips: 📎
+current file · ⧉ selection · image thumbnails]`, then one row `➕ | textarea | ↑` — the right button is a
+28 px round brand-filled **send** (arrow) that turns into an outlined **stop** (square) while the turn
+runs. **No hint line**: the "Enter to send" text is gone; the companion state is a tooltip-only dot. `➕`
+opens a two-item menu above the row: *attach current file* (disabled while attached / no editor) and *add
+image…* (file picker; paste and drop work too). When `settings.imagePrompts` is false the image item stays
+visible but its caption says the runtime does not accept images.
 
 ## Shapes
 
@@ -100,7 +110,7 @@ tab = {
 }
 
 item =
-  | { kind: 'user',      id, text, attachments?: [{ path, lines: number | null, kind: 'file' | 'selection' }] }  // markers under the bubble (Claude Code style)
+  | { kind: 'user',      id, text, attachments?: [{ path, lines: number | null, kind: 'file' | 'selection' | 'image' }] }  // markers under the bubble (Claude Code style); kind=image → path = file name, text may be '' (image-only message, no bubble)
   | { kind: 'assistant', id, messageId, text, partial: boolean }   // partial = still streaming chunks with this messageId
   | { kind: 'thought',   id, messageId, text, partial: boolean }
   | { kind: 'tool',      id, toolCallId, title, status: 'in_progress' | 'completed' | 'failed',
@@ -157,7 +167,8 @@ sessions = [{ sessionId, cwd, folder, title, open: boolean, updatedAt: number | 
 settings = { locale: string, theme: 'auto' | 'dark' | 'light',
   cachedConfigOptions: configOption[] | null,   // last model/effort list seen from this runtime version → instant pickers
   activeFile: { path, line, hasSelection, lines, bytes } | null,
-  permissionMode: 'ask' | 'allowSameKind' | 'auto', attachOpenFile: boolean, attachSelection: boolean }
+  permissionMode: 'ask' | 'allowSameKind' | 'auto', attachOpenFile: boolean, attachSelection: boolean,
+  imagePrompts: boolean }   // the runtime's initialize-time `promptCapabilities.image` (dsh-acp derives it from the profile's default model)
 // locale: VS Code display language (BCP-47); the UI treats zh* as Chinese, anything else as English.
 ```
 

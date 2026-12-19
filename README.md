@@ -7,7 +7,7 @@ The extension owns the runtime as a child process and exposes a small loopback
 MCP server so the agent can use the editor: diagnostics, open editors, open files,
 and **native diff review** of proposed edits (nothing is written until you accept).
 
-Status: **Phases 1–4 complete + real-machine UX feedback round** — verified on VS Code 1.151
+Status: **Phases 1–4 complete + two real-machine UX feedback rounds** — verified on VS Code 1.151
 against DSH 0.3.0-rc.4, with the ACP contract regression green on both 0.3.0-rc.3 and 0.3.0-rc.4.
 UI language follows VS Code's display language (English / 简体中文); the chat is drawn with the
 DSH desktop design tokens (`docs/dsh-theme-tokens.json`) and Montserrat in two themes — **黑底**
@@ -45,14 +45,18 @@ npm run test:installed   # the packaged VSIX (unpacks *.vsix), real ~/.dsh, zh-C
 npm run package          # dsh-vscode-acp-<version>.vsix (local install only)
 ```
 
-Install the VSIX with `code --install-extension dsh-vscode-acp-0.4.0.vsix`, then open the **DSH**
+Install the VSIX with `code --install-extension dsh-vscode-acp-0.6.0.vsix`, then open the **DSH**
 view — it lives in the **Secondary Side Bar** on the right (top-right "DSH" icon). One compact
 header: the current session's title (click to switch or close open sessions), **+** for a new
 session and a **history** button listing every session across all folders; model / reasoning
 pickers are usable the moment a session is created (a cached model list shows instantly while the
 runtime connects, and a model chosen before the session exists is applied as soon as it does). The
-composer shows the **current file** as a chip (⧉ selection lines too) — remove it with × to keep the
-file out of that session, Claude Code style. The same **DSH icon also sits in the editor
+composer is Claude Code shaped: one row `➕ | textarea | ↑` with the round **send** button at the right
+edge (an outlined **stop** square while the agent works, Enter sends, Shift+Enter is a newline, no hint
+line). `➕` attaches the **current file** (the file VS Code restored on startup is already there as a 📎
+chip — × keeps it out of that session) or **adds images** (file picker, paste, or drop; PNG/JPEG/WebP/GIF,
+≤ 10 MB each, ≤ 20 per message, shown as thumbnail chips until sent). The toolbar carries model /
+reasoning-effort / **permissions** pickers (the latter writes `dshAcp.permissionMode`). The same **DSH icon also sits in the editor
 title bar, top right** (where Claude Code puts its button) — it shows even when the Secondary Side
 Bar is hidden and opens it; hide it with `dshAcp.hideTitleBarButton`. For development press F5
 ("Run Extension").
@@ -103,7 +107,7 @@ cards in the chat. Enable it (additive, reversible) with two commands — see
 | `dshAcp.profile` | `acp` | Profile to launch; derive a dedicated profile later to get plugins inside VS Code |
 | — (DSH profile) | — | The model list comes from the profile's LLM providers. The `vscode` profile used on this machine composes DeepSeek **and** the GLM provider (`@deepseek-ai/dsh-llm-pi-ai`, `zai-coding-cn`: GLM-5.3 / 5.3-Flash / 5.4 / 5.3-FlashX) via `~/.dsh/profiles/vscode/cordis.patch.yml`; add other providers the same way (copy the block from the desktop profile's patch). |
 | `dshAcp.pinVersion` | `0.3.0-rc.4` | npx fallback version + "verified against" banner |
-| `dshAcp.permissionMode` | `ask` | `ask`: every sandbox escalation shows a card; `allowSameKind`: once you allow a tool, that tool title is auto-allowed for the session; `auto`: **nothing is asked** — explicit opt-in with a persistent warning banner |
+| `dshAcp.permissionMode` | `ask` | `ask`: every sandbox escalation shows a card; `allowSameKind`: once you allow a tool, that tool title is auto-allowed for the session; `auto`: **nothing is asked** — explicit opt-in with a persistent warning banner. Switchable from the chat: the composer's **Permissions** picker writes this setting (global). |
 | `dshAcp.ideMcpPort` | `47321` | Preferred loopback port for the IDE MCP server (random fallback when busy — e.g. a second VS Code instance) |
 | `dshAcp.attachOpenFile` / `dshAcp.attachSelection` | `true` | Append `<ide_opened_file>` / `<ide_selection>` to every prompt |
 | `dshAcp.attachFileContent` | `true` | Inline the active file's content inside the `<ide_opened_file>` attachment (Claude Code style "add this file to the session"); files above `dshAcp.attachFileContentMaxLines` (400) are attached by path only |
@@ -118,7 +122,14 @@ cards in the chat. Enable it (additive, reversible) with two commands — see
 - No token-level streaming: messages/thoughts arrive as committed chunks; the UI shows a
   working indicator plus tool activity while waiting.
 - No elicitation (agent questions) through ACP; no plan/todo/title views.
-- Images are disabled in the `acp` profile (`promptCapabilities.image:false`).
+- Images depend on the runtime's `promptCapabilities.image`, which `dsh-acp` decides **at initialize from
+  the profile's default model** (the `acp` row inserted by `dsh-acp-app` is hard-coded to
+  `deepseek-official/deepseek-v4-flash`, text-only → `image:false`). With `image:false` the composer still
+  lets you attach images but the host refuses to send them with a toast that says why; to enable them, add
+  an `acp` row override to your profile (`~/.dsh/profiles/<profile>/cordis.patch.yml`, e.g.
+  `- id: acp` / `config: { provider: zai-coding-cn, model: glm-5.4 }`) — the side effect is that new
+  sessions default to that model; the session picker can still switch to any other model, and a text-only
+  model then rejects image prompts with the runtime's own "does not declare image input" error on the tab.
 - `acp` profile has the factory tool stack only (user plugins are not mounted — D-7).
 - Resumed sessions do not replay earlier messages; the transcript stays in `~/.dsh`.
 - Agent questions and changed-file notifications need the companion plugin (above); without it the

@@ -6,6 +6,8 @@
  *   --version             print "dsh <FAKE_VERSION|0.3.0-fake>" and exit (lets the resolver probe it)
  *   FAKE_CAPS=stock       advertise a stock ACP v1 agent: no session list/resume/close, no HTTP MCP
  *   FAKE_CAPS=proto2      answer initialize with protocolVersion 2 (protocol mismatch path)
+ *   FAKE_CAPS=image       advertise promptCapabilities.image and accept `image` prompt blocks; without
+ *                         it an image block is refused like dsh-acp does ("not advertised")
  *   FAKE_POLLUTE=1        print a stray non-JSON line to stdout before answering anything
  *   FAKE_CRASH_MS=N       exit(1) N ms after start (simulate a runtime crash)
  *   FAKE_IGNORE=1         never answer (simulate a hung runtime)
@@ -27,6 +29,7 @@ if (process.env.FAKE_POLLUTE) process.stdout.write('Some stray deprecation warni
 if (process.env.FAKE_CRASH_MS) setTimeout(() => { log('crash'); process.exit(1) }, Number(process.env.FAKE_CRASH_MS))
 
 let sessionId = process.env.FAKE_SESSION_ID ?? `fake-${process.pid}`
+const caps = process.env.FAKE_CAPS ?? 'dsh'
 let seq = 0
 const pending = new Map() // prompt id → { onPermission?, onCancel? }
 const sessions = new Set()
@@ -40,14 +43,18 @@ const configOptions = (overrides = {}) => [
     options: [{ value: 'off', name: 'Off' }, { value: 'low', name: 'Low' }, { value: 'high', name: 'High' }, { value: 'max', name: 'Max' }] },
 ]
 
-function runPrompt(id, text) {
+function runPrompt(id, text, blocks = []) {
   const toolCallId = `call_${++seq}`
+  // Echo the wire shape of the prompt so tests can assert block order: "Done[image:image/png,text]: …".
+  const images = blocks.filter((p) => p.type === 'image')
+  const shape = blocks.map((p) => (p.type === 'image' ? `image:${p.mimeType}` : p.type)).join(',')
+  const prefix = images.length ? `Done[${shape}]` : 'Done'
   update({ sessionUpdate: 'usage_update', used: 1000 + seq, size: 1_000_000 })
   update({ sessionUpdate: 'agent_thought_chunk', messageId: `th_${seq}`, content: { type: 'text', text: 'Thinking about the request.' } })
   update({ sessionUpdate: 'tool_call', toolCallId, title: 'read', kind: 'other', status: 'in_progress', rawInput: { file_path: 'README.md' } })
   const finish = () => {
     update({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', content: [{ type: 'content', content: { type: 'text', text: '<path>README.md</path>\n<content>hello</content>' } }] })
-    update({ sessionUpdate: 'agent_message_chunk', messageId: `msg_${seq}`, content: { type: 'text', text: `Done: ${text.slice(0, 40)}` } })
+    update({ sessionUpdate: 'agent_message_chunk', messageId: `msg_${seq}`, content: { type: 'text', text: `${prefix}: ${text.slice(0, 40)}` } })
     update({ sessionUpdate: 'usage_update', used: 2000 + seq, size: 1_000_000 })
     reply(id, { stopReason: 'end_turn' })
   }
@@ -92,11 +99,10 @@ rl.on('line', (line) => {
   const { id, method, params = {} } = msg
   switch (method) {
     case 'initialize': {
-      const caps = process.env.FAKE_CAPS ?? 'dsh'
       if (caps === 'proto2') { reply(id, { protocolVersion: 2, agentCapabilities: {}, authMethods: [] }); break }
       const sessionCapabilities = caps === 'stock' ? {} : { close: {}, list: {}, resume: {} }
       const mcpCapabilities = caps === 'stock' ? {} : { http: true }
-      reply(id, { protocolVersion: 1, agentCapabilities: { sessionCapabilities, mcpCapabilities, promptCapabilities: { image: false, audio: false, embeddedContext: false } }, authMethods: [] })
+      reply(id, { protocolVersion: 1, agentCapabilities: { sessionCapabilities, mcpCapabilities, promptCapabilities: { image: caps === 'image', audio: false, embeddedContext: false } }, authMethods: [] })
       break
     }
     case 'session/new':
@@ -118,10 +124,16 @@ rl.on('line', (line) => {
     case 'session/set_config_option':
       reply(id, { configOptions: configOptions({ [params.configId]: params.value }) })
       break
-    case 'session/prompt':
+    case 'session/prompt': {
+      const blocks = Array.isArray(params.prompt) ? params.prompt : []
+      const images = blocks.filter((p) => p?.type === 'image')
+      // Same refusals as the real adapter (dsh-acp admitAcpPrompt), in the same order.
+      if (images.length && caps !== 'image') { fail(id, -32602, 'inline image prompts were not advertised by this connection'); break }
+      if (images.some((i) => typeof i.mimeType !== 'string' || typeof i.data !== 'string')) { fail(id, -32602, 'image data must be canonical base64'); break }
       pending.set(id, {})
-      runPrompt(id, (params.prompt ?? []).map((p) => p.text ?? '').join(' '))
+      runPrompt(id, blocks.filter((p) => p.type === 'text').map((p) => p.text ?? '').join(' '), blocks)
       break
+    }
     case 'session/cancel': {
       const [pid, p] = [...pending.entries()][0] ?? []
       if (p?.onCancel) { p.onCancel(); pending.delete(pid) }

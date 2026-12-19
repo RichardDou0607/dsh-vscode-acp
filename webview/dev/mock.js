@@ -382,7 +382,9 @@
     tb.attachActiveFile = true // composer carries the active editor file (chip × turns it off)
     tb.pendingConfig = {} // choices made before the session existed
   }
-  let activeTabId = 'tab-2'
+  // `dev.html#tab=tab-1` starts on another tab (tab-1 = streaming, no sticky card → clean composer audits).
+  const initialTab = new URLSearchParams(location.hash.replace(/^#/, '')).get('tab')
+  let activeTabId = tabs.some((t) => t.tabId === initialTab) ? initialTab : 'tab-2'
   const BRIDGE_STATES = ['connected', 'disconnected', 'unavailable']
   let runtime = { state: 'ready', attempt: 0, version: '0.3.0-rc.4', source: 'desktop', banner: null, bridge: 'connected' }
   // Global history (every folder the extension has seen): folder = basename(cwd); updatedAt = ms epoch (null = unknown).
@@ -406,7 +408,8 @@
     { sessionId: 'sess-4a', cwd: '/Users/richard_dou/Desktop/插件工厂/research', folder: 'research', title: 'Software engineering standards', open: false, updatedAt: at(12 * DAY) },
   ]
   // Resuming a closed session moves it into a tab (open = true).
-  let settings = { permissionMode: 'ask', attachOpenFile: true, attachSelection: true, locale: 'en', theme: 'auto', cachedConfigOptions: CONFIG_OPTIONS, activeFile: ACTIVE_FILES[0] }
+  // imagePrompts = the runtime's `promptCapabilities.image` (decided at initialize from the profile's default model).
+  let settings = { permissionMode: 'ask', attachOpenFile: true, attachSelection: true, locale: 'en', theme: 'auto', cachedConfigOptions: CONFIG_OPTIONS, activeFile: ACTIVE_FILES[0], imagePrompts: true }
 
   // ---------------------------------------------------------------------------
   // Transport
@@ -493,6 +496,15 @@
       case 'setAttachActiveFile':
         patchTab(msg.tabId, (t) => ({ ...t, attachActiveFile: Boolean(msg.attach) }))
         break
+      case 'setPermissionMode': {
+        // Host: persist dshAcp.permissionMode → config listener sets the policy, shows the auto banner, broadcasts a snapshot.
+        settings = { ...settings, permissionMode: msg.mode }
+        const texts = { auto: 'Auto-approve is ON: every sandbox escalation is allowed without asking (dshAcp.permissionMode = auto).' }
+        runtime = { ...runtime, banner: texts[msg.mode] ? { kind: 'warn', text: texts[msg.mode] } : null }
+        record('⚙', { type: 'permissionMode', mode: msg.mode })
+        snapshot()
+        break
+      }
       case 'permission': {
         let allowed = false
         patchTab(msg.tabId, (t) => {
@@ -541,12 +553,18 @@
         break
       case 'prompt': {
         const id = `u-m${++seq}`
+        const images = Array.isArray(msg.images) ? msg.images : []
+        if (images.length) record('⚙', { type: 'prompt.images', images: images.map((i) => ({ name: i.name, mimeType: i.mimeType, bytes: Math.floor((i.data?.length ?? 0) * 0.75) })) })
         patchTab(msg.tabId, (t) => ({
           ...t,
           status: 'streaming',
           lastStopReason: null,
           notice: null,
-          items: [...t.items, { kind: 'user', id, text: msg.text }, { kind: 'assistant', id: `a-${id}`, messageId: `m-${id}`, text: 'Working on it', partial: true }],
+          items: [
+            ...t.items,
+            { kind: 'user', id, text: msg.text, ...(images.length ? { attachments: images.map((i) => ({ kind: 'image', path: i.name, lines: null })) } : {}) },
+            { kind: 'assistant', id: `a-${id}`, messageId: `m-${id}`, text: 'Working on it', partial: true },
+          ],
         }))
         setTimeout(() => {
           patchTab(msg.tabId, (t) => ({
@@ -706,6 +724,12 @@
     errors,
     send,
     stress,
+    /** Dev: flip the runtime's advertised image capability (host snapshot `settings.imagePrompts`). */
+    setImagePrompts(on) {
+      settings = { ...settings, imagePrompts: Boolean(on) }
+      snapshot()
+      return settings.imagePrompts
+    },
     /** Dev: drop/restore the cached option list to exercise the skeleton + host-notice state. */
     setCachedConfigOptions(list) {
       settings = { ...settings, cachedConfigOptions: list }
@@ -767,6 +791,12 @@
     runtime = { ...runtime, bridge: BRIDGE_STATES[bridgeIndex] }
     e.currentTarget.textContent = `Bridge: ${runtime.bridge}`
     send({ type: 'runtime', runtime })
+  })
+
+  // Toggles the runtime's image capability: the ➕ menu's "Add image…" caption and the send-side refusal depend on it.
+  $('btn-image').addEventListener('click', (e) => {
+    const next = window.__DSH_MOCK__.setImagePrompts(!settings.imagePrompts)
+    e.currentTarget.textContent = `Image input: ${next ? 'on' : 'off'}`
   })
 
   // Flips the UI language: the host sends `settings.locale` (BCP-47) in every snapshot.

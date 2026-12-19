@@ -11,6 +11,7 @@ import { Readable, Writable } from 'node:stream'
 import { client, methods, ndJsonStream, PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import { detectFeatures } from './feature-detect.js'
 import { AcpError, classifyError, ERROR_KIND } from './errors.js'
+import { buildPromptBlocks } from '../shared/images.js'
 
 const DEFAULT_TIMEOUT_MS = 30_000
 const DEFAULT_PROMPT_TIMEOUT_MS = 30 * 60_000 // hard cap; turns are cancelled via session/cancel
@@ -124,10 +125,10 @@ export class AcpClient extends EventEmitter {
    * Runs one turn. Resolves `{ stopReason }`; `cancelled` is a normal outcome (D-15), not an error.
    * Throws AcpError(kind=disconnected) if the runtime dies mid-turn.
    */
-  async prompt({ sessionId, text }) {
+  async prompt({ sessionId, text, images = [] }) {
     this.#assertConnected()
     try {
-      const result = await this.connection.agent.request(methods.agent.session.prompt, { sessionId, prompt: [{ type: 'text', text }] }, { cancellationSignal: AbortSignal.timeout(this.promptTimeoutMs), stopWaitingOnCancel: true })
+      const result = await this.connection.agent.request(methods.agent.session.prompt, { sessionId, prompt: buildPromptBlocks(text, images) }, { cancellationSignal: AbortSignal.timeout(this.promptTimeoutMs), stopWaitingOnCancel: true })
       return { stopReason: result?.stopReason ?? 'end_turn' }
     } catch (error) {
       const classified = classifyError(error)

@@ -248,21 +248,6 @@ button:disabled {
   background: color-mix(in srgb, var(--dsw-state-error) 85%, var(--dsw-label-primary));
 }
 
-.btn-send {
-  min-width: 72px;
-}
-
-.send-glyph {
-  font-size: 0.9em;
-  opacity: 0.8;
-}
-
-.stop-glyph {
-  width: 8px;
-  height: 8px;
-  background: currentColor;
-}
-
 .icon-btn {
   display: inline-flex;
   align-items: center;
@@ -1091,6 +1076,20 @@ a:hover {
   text-overflow: ellipsis;
 }
 
+/* companion plugin reachability: a dot (no text) — tooltip explains; only the degraded states render it */
+.bridge-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--dsw-label-caption);
+}
+
+.bridge-dot[data-bridge='unavailable'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--dsw-label-caption);
+}
+
 .usage {
   flex: 1 1 160px;
   min-width: 160px; /* bar + text never shrink below this; the toolbar wraps instead */
@@ -1216,39 +1215,235 @@ a:hover {
   background: var(--dsw-brand);
 }
 
-/* skeleton while the runtime session is being created (no options yet) */
-.picker-skeleton .skeleton-bar {
+/* permission chip (Claude Code's "⚡ Auto" slot): bolt + caret-less native select; `auto` tints with the warning colour */
+.perm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  max-width: 100%;
+  padding: 0 8px;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-label-secondary);
+  white-space: nowrap;
+  transition: background-color 120ms ease;
+}
+
+.perm-chip:hover {
+  background: var(--dsw-interactive-bg-hover);
+  color: var(--dsw-label-primary);
+}
+
+.perm-bolt {
+  flex: none;
+}
+
+.perm-chip select {
+  min-width: 0;
+  max-width: 112px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+.perm-chip select:focus-visible {
+  outline: 1px solid var(--dsw-brand);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.perm-chip[data-mode='auto'] {
+  color: var(--dsw-state-warn);
+  font-weight: 500;
+}
+
+/* ---------- the composer box (after Claude Code): textarea + control bar inside one rounded frame ---------- */
+
+.composer-box {
+  position: relative; /* anchor for the ➕ menu and the slash menu, both floating above the box */
+  min-width: 0;
+  border: 1px solid var(--dsw-border-l2);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-bg-layer-1);
+  transition: border-color 120ms ease;
+}
+
+.composer-box:focus-within {
+  border-color: var(--dsw-brand);
+}
+
+/* a file dragged over the composer: the frame shows where it lands */
+.composer[data-dragging='true'] .composer-box {
+  border-color: var(--dsw-brand);
+  border-style: dashed;
+}
+
+.composer-input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  max-height: 160px;
+  padding: 12px 16px 4px;
+  resize: none;
+  border: 0;
+  border-radius: var(--dsw-radius-xl);
+  background: transparent;
+  color: var(--dsw-label-primary);
+  font: inherit;
+  line-height: 1.45;
+  overflow-y: auto;
+}
+
+.composer-input:focus {
+  outline: 0;
+}
+
+.composer-input::placeholder {
+  color: var(--dsw-label-caption);
+}
+
+.composer-input:disabled {
+  opacity: 0.6;
+}
+
+/* the control bar lives inside the frame, under the text (Claude Code) */
+.composer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 8px 8px;
+}
+
+.composer-bar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* send/stop and the permission chip never separate: they wrap to their own line as one group */
+.composer-bar-right {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* ➕: borderless ghost square (the frame already draws the edge) */
+.composer-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-label-secondary);
+  line-height: 1;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.composer-add:hover:not(:disabled),
+.composer-add[aria-expanded='true'] {
+  background: var(--dsw-interactive-bg-hover);
+  color: var(--dsw-label-primary);
+}
+
+/* model · effort pill: two caret-less selects in one grey capsule */
+.model-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 200px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 13px;
+  background: var(--dsw-bg-layer-2);
+  color: var(--dsw-label-primary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.model-pill .picker,
+.model-pill .picker select,
+.pill-sep {
+  height: 20px;
+  line-height: 20px;
+}
+
+.model-pill .picker {
+  gap: 0;
+}
+
+.model-pill .picker select {
+  max-width: 112px;
+  padding: 0;
+  border-radius: 0;
+  color: var(--dsw-label-primary);
+  font-size: 12px;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+.model-pill .picker select:hover {
+  background: transparent;
+}
+
+.model-pill .picker select:last-of-type {
+  color: var(--dsw-label-secondary);
+}
+
+.model-pill .picker-dot {
+  margin-left: 2px;
+}
+
+.pill-sep {
+  color: var(--dsw-label-tertiary);
+}
+
+.model-pill[data-state='waiting'] {
+  width: 104px;
+}
+
+.model-pill[data-state='waiting'] .skeleton-bar {
   display: inline-block;
-  width: 72px;
+  width: 100%;
   height: 12px;
   border-radius: var(--dsw-radius-xs);
   background: var(--dsw-skeleton-fill);
   animation: skeleton 1.2s ease-in-out infinite;
 }
 
-@keyframes skeleton {
-  0%,
-  100% {
-    opacity: 0.5;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-.composer-input-wrap {
-  position: relative;
-}
-
-/* current-file attachment chips (above the input); the row never scrolls — the stream stays the only scroller */
-.composer-context {
+/* "|" between the pill and the attachment chips (only while chips exist) */
+.bar-divider {
   flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  min-width: 0;
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--dsw-border-l2);
 }
 
+/* attachment chips live in the bar; thumbnails for images (data: URL, allowed by the shell CSP) */
 .chip-attach {
   height: 24px;
   padding: 0 4px 0 8px;
@@ -1256,8 +1451,23 @@ a:hover {
   background: var(--dsw-bg-layer-2);
 }
 
-.chip-add {
-  padding: 0 8px;
+.chip-image {
+  padding-left: 4px;
+}
+
+.chip-thumb {
+  flex: none;
+  width: 20px;
+  height: 18px;
+  border-radius: 3px;
+  object-fit: cover;
+  background: var(--dsw-bg-base);
+}
+
+.chip-name {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .chip-x {
@@ -1287,62 +1497,50 @@ a:hover {
   overflow-wrap: anywhere;
 }
 
-.composer-input {
-  display: block;
-  width: 100%;
-  min-height: 60px;
-  max-height: 160px;
-  padding: 8px 12px;
-  resize: none;
-  border: 1px solid var(--dsw-border-l2);
-  border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-bg-layer-1);
-  color: var(--dsw-label-primary);
-  font: inherit;
-  line-height: 1.45;
-  overflow-y: auto;
-  transition: border-color 120ms ease;
-}
-
-.composer-input:focus {
-  outline: 0;
-  border-color: var(--dsw-brand);
-}
-
-.composer-input::placeholder {
-  color: var(--dsw-label-caption);
-}
-
-.composer-input:disabled {
-  opacity: 0.6;
-}
-
-.composer-actions {
-  display: flex;
+/* ↑ send / ■ stop: one brand-filled rounded square at the bar's right end (Claude Code) */
+.composer-send {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.composer-hint {
-  flex: 1 1 auto;
-  min-width: 0;
-  line-height: 28px;
-  color: var(--dsw-label-caption);
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.bridge-hint {
+  justify-content: center;
   flex: none;
-  line-height: 28px;
-  color: var(--dsw-label-caption);
-  font-size: 12px;
-  white-space: nowrap;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-button-primary-fill);
+  color: var(--dsw-button-primary-text);
+  line-height: 1;
+  transition:
+    background-color 120ms ease,
+    opacity 120ms ease;
 }
 
+.composer-send:hover:not(:disabled) {
+  background: var(--dsw-button-primary-hover);
+}
+
+.composer-send:disabled {
+  opacity: 0.35;
+}
+
+/* stop: same fill, the glyph is a square that breathes so "working" reads at a glance */
+.composer-send[data-busy='true'] svg rect {
+  animation: stop-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes stop-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* ➕ menu and slash menu: floating panels anchored above the whole box, never over the text */
+.attach-menu,
 .slash-menu {
   position: absolute;
   left: 0;
@@ -1350,6 +1548,20 @@ a:hover {
   bottom: 100%;
   z-index: 2;
   margin-bottom: 4px;
+}
+
+.attach-menu {
+  right: auto;
+  min-width: 220px;
+  max-width: min(320px, 80vw);
+  padding: 4px;
+  border: 1px solid var(--dsw-card-border);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-bg-layer-1);
+  box-shadow: var(--dsw-shadow-lv2);
+}
+
+.slash-menu {
   max-height: 240px;
   padding: 4px;
   overflow-y: auto;
@@ -1357,6 +1569,61 @@ a:hover {
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-bg-layer-1);
   box-shadow: var(--dsw-shadow-lv2);
+}
+
+.attach-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+.attach-item:hover:not(:disabled) {
+  background: var(--dsw-interactive-bg-hover);
+}
+
+.attach-item:disabled {
+  opacity: 0.55;
+}
+
+.attach-item-icon {
+  flex: none;
+  width: 18px;
+  text-align: center;
+}
+
+.attach-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.attach-item-label {
+  color: var(--dsw-label-primary);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.attach-item-about {
+  color: var(--dsw-label-tertiary);
+  font-size: 11px;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* runtime without image input: the option stays visible but says why it will not work */
+.attach-item[data-available='false'] .attach-item-about {
+  color: var(--dsw-state-warn);
+  white-space: normal;
 }
 
 .slash-item {
@@ -1390,7 +1657,6 @@ a:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
 /* ---------- session history (overlay) ---------- */
 
 .modal-backdrop {
@@ -1627,7 +1893,8 @@ a:hover {
   .spinner,
   .stream-cursor,
   .header-title[data-busy='true']::before,
-  .picker-skeleton .skeleton-bar {
+  .model-pill[data-state='waiting'] .skeleton-bar,
+  .composer-send[data-busy='true'] svg rect {
     animation: none;
   }
 
