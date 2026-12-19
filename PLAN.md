@@ -10,6 +10,8 @@
 > **Phase 4（路线 B）已完成（2026-12-19，分支 `feat/companion-bridge`，tag `v0.2.0`）**：伴随插件 `dsh-vscode-bridge` + 扩展侧 `/bridge` WS 旁路，`ask_user_question` 在真实宿主里往返打通（烟测 27/27，契约新增 `companion` 套件）；见 §5 Phase 4 末尾与 [docs/companion.md](docs/companion.md)。
 > **收尾三项已完成（2026-12-19，分支 `feat/i18n-changes-reload`，tag `v0.3.0`）**：变更文件转发改为插件内快照 diff（bash 与工具写入都捕获）、UI 中英文（`dshAcp.uiLanguage`，默认跟随 VS Code）、两阶段 reload 测试与安装包（`--installed`）实机验证；见 §5 Phase 4 "收尾记录"。
 > **实机 UX 反馈轮已完成（2026-12-19，分支 `feat/ux-feedback`，tag `v0.4.0`）**：按用户五点反馈重做——标签页即建会话（选择器先行可用）、跨文件夹全局会话历史、视图默认在右侧辅助栏、单一聊天面 + 右上角历史按钮、DSH 原生设计 token 重绘；见 §5 "UX 反馈轮记录"。
+> **顶部重叠修正与标题栏按钮（`v0.4.1` / `v0.4.2`）**：header 改为紧凑单行（标题 ▾ / ＋ / 历史），打开的会话进选择器；编辑器标题栏右上角常驻 DSH 按钮（与 Claude Code 同位置，辅助栏收起时也能打开）。
+> **黑底/白底主题开关（`v0.4.3`）**：设置 `dshAcp.theme`（auto/dark/light，持久化）+ header 太阳/月亮按钮；浅色 token 打磨。
 
 ---
 

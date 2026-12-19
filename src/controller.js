@@ -29,7 +29,7 @@ import { WebviewBridge } from './webview/bridge.js'
 import { createPatchCoalescer } from './webview/coalesce.js'
 import { attachBridgeServer } from './bridge/server.js'
 import { createT, resolveLocale } from './i18n.js'
-import { FROM_WEBVIEW, FROM_HOST, RUNTIME_STATE, TAB_STATUS, BANNER_ACTION, PERMISSION_MODE, BRIDGE } from './shared/protocol.js'
+import { FROM_WEBVIEW, FROM_HOST, RUNTIME_STATE, TAB_STATUS, BANNER_ACTION, PERMISSION_MODE, BRIDGE, THEME } from './shared/protocol.js'
 import { childEnv } from './runtime/env.js'
 
 const STATE_KEY = 'dshAcp.registry'
@@ -81,6 +81,7 @@ export class Controller {
     this.settings = () => this.#readSettings()
     this.configSub = vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('dshAcp.traceProtocol')) this.log.setTracing(this.settings().traceProtocol)
+      if (e.affectsConfiguration('dshAcp.theme')) this.#broadcastSnapshot()
       if (e.affectsConfiguration('dshAcp.uiLanguage')) {
         const next = resolveLocale(vscode.workspace.getConfiguration('dshAcp').get('uiLanguage'), vscode.env.language)
         if (next !== this.locale) { this.locale = next; this.t = createT(next); this.#broadcastSnapshot() }
@@ -106,6 +107,7 @@ export class Controller {
       ideMcpPort: c.get('ideMcpPort') ?? 47_321,
       traceProtocol: c.get('traceProtocol') ?? false,
       uiLanguage: c.get('uiLanguage') ?? 'auto',
+      theme: c.get('theme') ?? THEME.AUTO,
       attachOpenFile: c.get('attachOpenFile') ?? true,
       attachSelection: c.get('attachSelection') ?? true,
     }
@@ -674,6 +676,7 @@ export class Controller {
       case FROM_WEBVIEW.SET_CONFIG: this.setConfig(msg.tabId, msg.configId, msg.value); break
       case FROM_WEBVIEW.OPEN_FILE: this.#openFile(msg.path, msg.line); break
       case FROM_WEBVIEW.ANSWER_QUESTION: this.answerQuestion(msg.tabId, msg.requestId, msg.answers); break
+      case FROM_WEBVIEW.SET_THEME: this.setTheme(msg.theme); break
       case FROM_WEBVIEW.REFRESH_SESSIONS: this.#refreshSessions(); break
       case 'bannerAction': this.#bannerAction(msg.id); break
       default: this.log.debug(`ignoring webview message type ${msg.type}`)
@@ -706,6 +709,14 @@ export class Controller {
 
   showLogs() { this.log.show?.() }
 
+  /** Persist `dshAcp.theme` (auto | dark | light); the webview re-renders from the next snapshot. */
+  async setTheme(theme) {
+    const next = [THEME.AUTO, THEME.DARK, THEME.LIGHT].includes(theme) ? theme : THEME.AUTO
+    await vscode.workspace.getConfiguration('dshAcp').update('theme', next, vscode.ConfigurationTarget.Global)
+    this.#broadcastSnapshot()
+    return next
+  }
+
   #relative(p) {
     try { const r = relative(this.workspaceCwd, p); return r && !r.startsWith('..') && !isAbsolute(r) ? r : p } catch { return p }
   }
@@ -713,7 +724,7 @@ export class Controller {
   // ───────────────────────── broadcasting ─────────────────────────
 
   #snapshot() {
-    return { type: FROM_HOST.SNAPSHOT, runtime: this.runtime, tabs: [...this.tabs.values()], activeTabId: this.registry.activeTabId, sessions: this.sessions ?? [], settings: { locale: this.locale, permissionMode: this.policy.mode, attachOpenFile: this.settings().attachOpenFile, attachSelection: this.settings().attachSelection } }
+    return { type: FROM_HOST.SNAPSHOT, runtime: this.runtime, tabs: [...this.tabs.values()], activeTabId: this.registry.activeTabId, sessions: this.sessions ?? [], settings: { locale: this.locale, theme: this.settings().theme, permissionMode: this.policy.mode, attachOpenFile: this.settings().attachOpenFile, attachSelection: this.settings().attachSelection } }
   }
 
   #broadcast(msg) { for (const b of this.bridges) b.post(msg).catch((e) => this.log.debug(`postMessage failed: ${e.message}`)) }

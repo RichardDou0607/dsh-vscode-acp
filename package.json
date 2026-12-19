@@ -1,7 +1,7 @@
 {
   "name": "dsh-vscode-acp",
   "displayName": "DSH for VS Code (ACP)",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "private": true,
   "type": "module",
   "description": "Native VS Code chat extension that drives DeepSeek Harness through the official ACP profile (dsh --profile acp).",
@@ -187,6 +187,16 @@
           ],
           "default": "auto",
           "description": "UI language for the chat, banners, tree and quick picks. `auto` follows VS Code's display language (Chinese for zh*, English otherwise)."
+        },
+        "dshAcp.theme": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "dark",
+            "light"
+          ],
+          "default": "auto",
+          "description": "Chat theme: `auto` follows the VS Code theme kind (dark ↔ black, light ↔ white); `dark` / `light` force one of the two DSH token sets. The header's sun/moon button writes this setting."
         },
         "dshAcp.attachOpenFile": {
           "type": "boolean",

@@ -15,6 +15,14 @@ export const FROM_WEBVIEW = Object.freeze({
   OPEN_FILE: 'openFile',
   REFRESH_SESSIONS: 'refreshSessions',
   ANSWER_QUESTION: 'answerQuestion',
+  SET_THEME: 'setTheme',
+})
+
+/** `dshAcp.theme`: follow VS Code's theme kind or force one of the two DSH token sets. */
+export const THEME = Object.freeze({
+  AUTO: 'auto',
+  DARK: 'dark',
+  LIGHT: 'light',
 })
 
 export const FROM_HOST = Object.freeze({

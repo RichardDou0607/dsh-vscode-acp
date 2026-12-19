@@ -10,7 +10,8 @@ and **native diff review** of proposed edits (nothing is written until you accep
 Status: **Phases 1–4 complete + real-machine UX feedback round** — verified on VS Code 1.151
 against DSH 0.3.0-rc.4, with the ACP contract regression green on both 0.3.0-rc.3 and 0.3.0-rc.4.
 UI language follows VS Code's display language (English / 简体中文); the chat is drawn with the
-DSH desktop design tokens (`docs/dsh-theme-tokens.json`) and Montserrat.
+DSH desktop design tokens (`docs/dsh-theme-tokens.json`) and Montserrat in two themes — **黑底**
+and **白底** — following VS Code or forced with the header's sun/moon button.
 Design, decisions and the phased plan live in [PLAN.md](./PLAN.md); the host↔UI message contract is
 [docs/webview-protocol.md](./docs/webview-protocol.md); help for users is
 [docs/troubleshooting.md](./docs/troubleshooting.md); building/releasing is [docs/packaging.md](./docs/packaging.md).
@@ -103,6 +104,7 @@ cards in the chat. Enable it (additive, reversible) with two commands — see
 | `dshAcp.attachOpenFile` / `dshAcp.attachSelection` | `true` | Append `<ide_opened_file>` / `<ide_selection>` to every prompt |
 | `dshAcp.traceProtocol` | `false` | Redacted ACP wire trace in the "DSH (ACP)" output channel; toggling takes effect immediately |
 | `dshAcp.uiLanguage` | `auto` | UI language for chat, banners, tree and quick picks: `auto` follows VS Code's display language (zh* → 简体中文), or force `en` / `zh-CN`; takes effect immediately |
+| `dshAcp.theme` | `auto` | Chat theme: `auto` follows the VS Code theme kind (dark = DSH black `#151517`, light = DSH white), or force `dark` / `light`. The header's sun/moon button writes this setting |
 
 ## Known limits (by design, see PLAN.md §1.3)
 

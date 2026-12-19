@@ -27,6 +27,7 @@ via `acquireVsCodeApi()` once. `dev.html` runs without VS Code and installs a mo
 | `refreshSessions` | — | re-run `session/list` |
 | `bannerAction` | `{ id }` | a runtime-banner button was clicked; `id` is a `BANNER_ACTION` (`install` / `npx` / `reconnect` / `logs`) |
 | `answerQuestion` | `{ tabId, requestId, answers: [{ id, selected: string[], custom? }] }` | answer a companion-forwarded agent question (one item per question of the request) |
+| `setTheme` | `{ theme: 'auto' \| 'dark' \| 'light' }` | header sun/moon button; the host persists `dshAcp.theme` and answers with a new `snapshot` (`settings.theme`) |
 
 Slash commands (`/new`, `/resume`, `/close`, `/model`, `/effort`, `/cancel`) are
 parsed **inside the webview** and mapped onto the messages above; the host never
@@ -132,8 +133,10 @@ remember variant instead of the plain action label (no extra wire field).
 
 runtime.bridge = 'unavailable' | 'disconnected' | 'connected'   // companion plugin reachability (questions/changes)
 
-// Visual language: DSH desktop tokens (docs/dsh-theme-tokens.json), light + dark; the webview maps
-// body[data-vscode-theme-kind] to the matching token set. Brand font Montserrat ships in webview/fonts (OFL).
+// Visual language: DSH desktop tokens (docs/dsh-theme-tokens.json), light + dark. Effective theme =
+// settings.theme when it is 'dark'/'light', else body[data-vscode-theme-kind] (VS Code). The webview
+// sets `data-dsh-theme="dark|light"` on its root from that and the token blocks key off it.
+// Brand font Montserrat ships in webview/fonts (OFL).
 
 configOption = { id: 'model' | 'reasoning_effort', name, currentValue,
                  options: [{ value, name, description?, group?, groupName? }] }  // groups flattened
@@ -142,7 +145,7 @@ sessions = [{ sessionId, cwd, folder, title, open: boolean, updatedAt: number | 
 // Global history (every workspace folder the extension has seen): open = already a tab (switch to it
 // with setActiveTab), otherwise resumeSession(sessionId). `folder` = basename(cwd) for grouping.
 
-settings = { locale: string, permissionMode: 'ask' | 'allowSameKind' | 'auto', attachOpenFile: boolean, attachSelection: boolean }
+settings = { locale: string, theme: 'auto' | 'dark' | 'light', permissionMode: 'ask' | 'allowSameKind' | 'auto', attachOpenFile: boolean, attachSelection: boolean }
 // locale: VS Code display language (BCP-47); the UI treats zh* as Chinese, anything else as English.
 ```
 
