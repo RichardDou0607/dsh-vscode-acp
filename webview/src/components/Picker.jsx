@@ -5,7 +5,7 @@ import { useT } from '../i18n/index.js'
 const CONFIG_LABEL_KEY = { model: 'config.model', reasoning_effort: 'config.effort' }
 
 /**
- * Compact themed `<select>` for one `configOption` (`model` / `reasoning_effort`).
+ * Compact ghost `<select>` for one `configOption` (`model` / `reasoning_effort`).
  * Native on purpose: keyboard, screen-reader and long-label handling come for free.
  * `openNonce` bumps when a `/model` or `/effort` command asks the dropdown to open.
  */
@@ -64,5 +64,18 @@ function renderOption(o) {
     <option key={o.value} value={o.value} title={o.description}>
       {o.name || o.value}
     </option>
+  )
+}
+
+/**
+ * Placeholder while a fresh tab's runtime session is still being created and
+ * `tab.config.options` is empty: a disabled ghost control with a pulsing skeleton bar.
+ */
+export function PickerSkeleton({ label }) {
+  return (
+    <span class="picker picker-skeleton" data-skeleton aria-disabled="true" title={label}>
+      <span class="picker-label">{label}</span>
+      <span class="skeleton-bar" aria-hidden="true" />
+    </span>
   )
 }

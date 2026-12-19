@@ -11,6 +11,10 @@ export default {
   'runtime.reconnecting': '正在重连…',
   'runtime.stopped': '运行时已停止',
   'runtime.failed': '运行时启动失败',
+  // header
+  'header.wordmark': 'DSH',
+  'header.newSession': '新会话',
+  'header.history': '历史',
   // stream + empty states
   'app.streamLabel': '对话',
   'app.noSession': '还没有会话。',
@@ -38,8 +42,6 @@ export default {
   'composer.send': '发送',
   'composer.stop': '停止',
   'composer.stopTitle': '停止当前轮次（/cancel）',
-  'composer.resume': '恢复',
-  'composer.resumeTitle': '恢复之前的会话（/resume）',
   'bridge.disconnected': '提问功能不可用',
   'bridge.unavailable': '未安装伴随插件',
   'bridge.title': '伴随插件（提问与文件更改）',
@@ -85,9 +87,19 @@ export default {
   'question.approvalRequired': '需要审批',
   'question.remember': '本次会话记住',
   // session picker
-  'sessions.title': '恢复会话',
+  'sessions.title': '历史会话',
   'sessions.refresh': '刷新',
   'sessions.close': '关闭',
-  'sessions.empty': '没有找到历史会话。',
+  'sessions.filter': '搜索会话…',
+  'sessions.empty': '还没有历史会话',
+  'sessions.noMatch': '没有匹配的会话',
   'sessions.openBadge': '已打开',
+  'sessions.unknownFolder': '其他',
+  'sessions.cwdTitle': '目录：{cwd}',
+  // relative time (history list)
+  'time.now': '刚刚',
+  'time.minutes': '{n} 分钟前',
+  'time.hours': '{n} 小时前',
+  'time.yesterday': '昨天',
+  'time.days': '{n} 天前',
 }

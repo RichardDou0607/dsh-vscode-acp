@@ -11,6 +11,10 @@ export default {
   'runtime.reconnecting': 'Reconnecting…',
   'runtime.stopped': 'Runtime stopped',
   'runtime.failed': 'Runtime failed',
+  // header
+  'header.wordmark': 'DSH',
+  'header.newSession': 'New session',
+  'header.history': 'History',
   // stream + empty states
   'app.streamLabel': 'Conversation',
   'app.noSession': 'No session yet.',
@@ -38,8 +42,6 @@ export default {
   'composer.send': 'Send',
   'composer.stop': 'Stop',
   'composer.stopTitle': 'Stop the current turn (/cancel)',
-  'composer.resume': 'Resume',
-  'composer.resumeTitle': 'Resume a previous session (/resume)',
   'bridge.disconnected': 'questions unavailable',
   'bridge.unavailable': 'companion plugin not installed',
   'bridge.title': 'Companion plugin (questions and changed files)',
@@ -85,9 +87,19 @@ export default {
   'question.approvalRequired': 'Approval required',
   'question.remember': 'Remember for this session',
   // session picker
-  'sessions.title': 'Resume session',
+  'sessions.title': 'Sessions',
   'sessions.refresh': 'Refresh',
   'sessions.close': 'Close',
-  'sessions.empty': 'No previous sessions found.',
-  'sessions.openBadge': 'open',
+  'sessions.filter': 'Search sessions…',
+  'sessions.empty': 'No sessions yet',
+  'sessions.noMatch': 'No matching sessions',
+  'sessions.openBadge': 'Open',
+  'sessions.unknownFolder': 'Other',
+  'sessions.cwdTitle': 'Folder: {cwd}',
+  // relative time (history list)
+  'time.now': 'just now',
+  'time.minutes': '{n} min ago',
+  'time.hours': '{n} h ago',
+  'time.yesterday': 'yesterday',
+  'time.days': '{n} days ago',
 }

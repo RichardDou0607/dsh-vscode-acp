@@ -369,11 +369,22 @@
   let activeTabId = 'tab-2'
   const BRIDGE_STATES = ['connected', 'disconnected', 'unavailable']
   let runtime = { state: 'ready', attempt: 0, version: '0.3.0-rc.4', source: 'desktop', banner: null, bridge: 'connected' }
+  // Global history (every folder the extension has seen): folder = basename(cwd); updatedAt = ms epoch (null = unknown).
+  const MIN = 60 * 1000
+  const HOUR = 60 * MIN
+  const DAY = 24 * HOUR
+  const at = (ago) => Date.now() - ago
   const sessions = [
-    { sessionId: 'sess-1', cwd: CWD, title: 'Build the webview', open: true },
-    { sessionId: 'sess-9a', cwd: CWD, title: 'Why does session/list omit the active session?', open: false },
-    { sessionId: 'sess-7c', cwd: '/Users/richard_dou/Projects/other', title: 'Add the IDE MCP server', open: false },
+    { sessionId: 'sess-1', cwd: CWD, folder: 'dsh-vscode-acp', title: 'Build the webview', open: true, updatedAt: at(20 * 1000) },
+    { sessionId: 'sess-9a', cwd: CWD, folder: 'dsh-vscode-acp', title: 'Why does session/list omit the active session?', open: false, updatedAt: at(3 * MIN) },
+    { sessionId: 'sess-7c', cwd: '/Users/richard_dou/Projects/other', folder: 'other', title: 'Add the IDE MCP server', open: false, updatedAt: at(1 * DAY + 2 * HOUR) },
+    { sessionId: 'sess-3b', cwd: '/Users/richard_dou/Desktop/插件工厂/research', folder: 'research', title: 'Claude Code IDE protocol notes', open: false, updatedAt: at(26 * HOUR) },
+    { sessionId: 'sess-5d', cwd: '/Users/richard_dou/Desktop/插件工厂/research', folder: 'research', title: 'ZCode statusline ecosystem', open: false, updatedAt: at(4 * DAY) },
+    { sessionId: 'sess-2e', cwd: '/Users/richard_dou/Desktop/插件工厂', folder: '插件工厂', title: 'Plan the plugin factory layout', open: false, updatedAt: null },
+    { sessionId: 'sess-8f', cwd: '/Users/richard_dou/Desktop/插件工厂', folder: '插件工厂', title: 'Review PLAN.md phases', open: false, updatedAt: at(2 * HOUR) },
+    { sessionId: 'sess-4a', cwd: '/Users/richard_dou/Desktop/插件工厂/research', folder: 'research', title: 'Software engineering standards', open: false, updatedAt: at(12 * DAY) },
   ]
+  // Resuming a closed session moves it into a tab (open = true).
   let settings = { permissionMode: 'ask', attachOpenFile: true, attachSelection: true, locale: 'en' }
 
   // ---------------------------------------------------------------------------
@@ -534,9 +545,10 @@
       }
       case 'newSession': {
         const tabId = `tab-new-${++seq}`
+        const sessionId = `sess-new-${seq}`
         tabs.push({
           tabId,
-          sessionId: `sess-new-${seq}`,
+          sessionId,
           title: 'New session',
           cwd: CWD,
           status: 'idle',
@@ -545,13 +557,15 @@
           questions: [],
           changedFiles: [],
           usage: { used: 0, size: 200000 },
-          config: config('deepseek-chat', 'high'),
+          config: { options: [], model: '', effort: '' }, // options arrive once session/new settles
           error: null,
           lastStopReason: null,
           notice: null,
         })
+        sessions.unshift({ sessionId, cwd: CWD, folder: 'dsh-vscode-acp', title: 'New session', open: true, updatedAt: Date.now() })
         activeTabId = tabId
         snapshot()
+        setTimeout(() => patchTab(tabId, (t) => ({ ...t, config: config('deepseek-chat', 'high') })), 1200)
         break
       }
       case 'resumeSession': {
@@ -618,9 +632,18 @@
   // Harness toolbar
   // ---------------------------------------------------------------------------
   let wide = false
-  let dark = true
+  // `dev.html#light` (or `?theme=light`) starts in the light theme — handy for screenshots / audits; default is dark.
+  const initialTheme = new URLSearchParams(location.search).get('theme') ?? (location.hash === '#light' ? 'light' : 'dark')
+  let dark = initialTheme !== 'light'
+  applyTheme(dark)
   let errored = false
   let bridgeIndex = 0
+
+  function applyTheme(isDark) {
+    document.body.dataset.vscodeThemeKind = isDark ? 'dark' : 'light'
+    document.body.dataset.vscodeThemeName = isDark ? 'dev-dark' : 'dev-light'
+    $('btn-theme').textContent = isDark ? 'Theme: dark' : 'Theme: light'
+  }
 
   $('btn-width').addEventListener('click', (e) => {
     wide = !wide
@@ -628,11 +651,9 @@
     e.currentTarget.textContent = wide ? 'Width: 900px' : 'Width: 360px'
   })
 
-  $('btn-theme').addEventListener('click', (e) => {
+  $('btn-theme').addEventListener('click', () => {
     dark = !dark
-    document.body.dataset.vscodeThemeKind = dark ? 'dark' : 'light'
-    document.body.dataset.vscodeThemeName = dark ? 'dev-dark' : 'dev-light'
-    e.currentTarget.textContent = dark ? 'Theme: dark' : 'Theme: light'
+    applyTheme(dark)
   })
 
   $('btn-error').addEventListener('click', (e) => {

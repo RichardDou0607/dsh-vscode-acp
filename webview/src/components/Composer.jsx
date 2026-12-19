@@ -2,15 +2,17 @@ import { useState } from 'preact/hooks'
 import { matchCommands, parseSlash } from '../slash.js'
 import { useT } from '../i18n/index.js'
 import UsageBar from './UsageBar.jsx'
-import Picker from './Picker.jsx'
+import Picker, { PickerSkeleton } from './Picker.jsx'
 
 /** Tooltip line prefix per `changedFiles[].kind` (glyph + localized verb). */
 const CHANGE_KIND_KEY = { added: 'changes.added', modified: 'changes.modified', deleted: 'changes.deleted' }
 
 /**
- * Composer: usage bar, changed-files chip, model/effort pickers, textarea (Enter sends,
+ * Composer: usage bar, changed-files chip, model/effort pickers (skeletons until the
+ * runtime session reports its options), textarea (Enter sends,
  * Shift+Enter is a newline), slash autocomplete, the bridge hint and the Send/Stop
- * button. Everything except the slash menu's highlight lives in App / the store.
+ * button. Session actions live in the header (new session / history). Everything
+ * except the slash menu's highlight lives in App / the store.
  */
 export default function Composer({
   tab,
@@ -26,7 +28,6 @@ export default function Composer({
   onCancel,
   onConfig,
   onNewSession,
-  onOpenSessions,
   onOpenChanged,
 }) {
   const t = useT()
@@ -37,8 +38,11 @@ export default function Composer({
   const index = Math.min(slashIndex, Math.max(0, commands.length - 1))
   const exact = commands.some((c) => c.name === draft.trim())
   const config = tab?.config
-  const model = config?.options?.find((o) => o.id === 'model')
-  const effort = config?.options?.find((o) => o.id === 'reasoning_effort')
+  const options = Array.isArray(config?.options) ? config.options : []
+  const model = options.find((o) => o.id === 'model')
+  const effort = options.find((o) => o.id === 'reasoning_effort')
+  // A fresh tab gets its runtime session right away; options arrive a moment later.
+  const waitingForOptions = Boolean(config) && options.length === 0
 
   const complete = (cmd) => {
     onDraft(cmd.name + ' ')
@@ -126,13 +130,11 @@ export default function Composer({
             openNonce={pickerRequest?.configId === 'reasoning_effort' ? pickerRequest.nonce : 0}
           />
         )}
-        {disabled ? (
+        {waitingForOptions && <PickerSkeleton label={t('config.model')} />}
+        {waitingForOptions && <PickerSkeleton label={t('config.effort')} />}
+        {disabled && (
           <button class="btn btn-primary btn-sm" onClick={onNewSession}>
             {t('app.newSession')}
-          </button>
-        ) : (
-          <button class="btn btn-secondary btn-sm" onClick={onOpenSessions} title={t('composer.resumeTitle')}>
-            {t('composer.resume')}
           </button>
         )}
       </div>

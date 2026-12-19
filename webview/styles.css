@@ -1,11 +1,111 @@
 /*
- * DSH chat webview styles.
+ * DSH chat webview — "简洁但有科技感", styled with the DSH desktop theme tokens.
  *
- * Colors come exclusively from VS Code theme variables (plus `transparent` and
- * color-mix() blends of those variables). Spacing (margin / padding / gap) stays on
- * a 4px grid. Nothing here or in the components uses an inline `style` attribute:
- * the webview CSP has no 'unsafe-inline' for style-src.
+ * Colors: every component rule uses a --dsw-* custom property. Their values come from
+ * docs/dsh-theme-tokens.json (240 resolved tokens × light/dark, extracted from the DSH
+ * client theme); the two blocks below map the names this stylesheet uses. The radius /
+ * shadow / primary-text values are not in the token file and are defined locally.
+ * --vscode-* is still used for fonts only. Spacing stays on a 4px grid; transitions are
+ * 120ms. No inline `style` attributes anywhere (the webview CSP has no 'unsafe-inline').
+ *
+ * VS Code sets data-vscode-theme-kind on <body>; the dev harness toggles the same
+ * attribute, so the dark block matches the attribute wherever it lives, and :root holds
+ * the light values as the default.
  */
+
+@font-face {
+  font-family: 'DSH Montserrat';
+  src: url(./fonts/montserrat-light.woff2) format('woff2');
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'DSH Montserrat';
+  src: url(./fonts/montserrat-regular.woff2) format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'DSH Montserrat';
+  src: url(./fonts/montserrat-medium.woff2) format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ---------- DSH design tokens (values from docs/dsh-theme-tokens.json) ---------- */
+
+:root, [data-vscode-theme-kind="light"] {
+  --dsw-bg-base: rgb(255, 255, 255);
+  --dsw-bg-layer-1: rgb(255, 255, 255);
+  --dsw-bg-layer-2: rgb(255, 255, 255);
+  --dsw-border-l1: rgba(0, 0, 0, 0.04);
+  --dsw-border-l2: rgba(0, 0, 0, 0.1);
+  --dsw-label-primary: rgb(15, 17, 21);
+  --dsw-label-secondary: rgb(97, 102, 107);
+  --dsw-label-tertiary: rgb(129, 133, 140);
+  --dsw-label-caption: rgb(173, 178, 184);
+  --dsw-interactive-bg-hover: rgba(38, 49, 72, 0.06);
+  --dsw-specific-bubble: rgb(237, 243, 254);
+  --dsw-bubble-highlight: rgb(211, 226, 255);
+  --dsw-markdown-inline-code: rgb(250, 250, 250);
+  --dsw-markdown-code-block: rgb(249, 250, 251);
+  --dsw-link: rgb(65, 118, 230);
+  --dsw-brand: rgb(65, 118, 230);
+  --dsw-card-fill: rgb(250, 250, 250);
+  --dsw-card-fill-hover: rgb(245, 245, 245);
+  --dsw-button-primary-fill: rgb(15, 17, 21);
+  --dsw-button-primary-hover: rgb(67, 69, 74);
+  --dsw-button-ghost-active-fill: rgb(235, 238, 242);
+  --dsw-button-ghost-active-hover: rgb(233, 236, 242);
+  --dsw-tooltip-bg: rgb(44, 44, 46);
+  --dsw-state-error: rgb(236, 19, 19);
+  --dsw-state-success: rgb(34, 197, 94);
+  --dsw-state-warn: rgb(245, 158, 11);
+  --dsw-button-primary-text: rgb(255, 255, 255);
+  --dsw-shadow-lv1: 0 1px 2px rgba(15, 17, 21, 0.06), 0 4px 12px rgba(15, 17, 21, 0.06);
+  --dsw-shadow-lv2: 0 8px 28px rgba(15, 17, 21, 0.12);
+  --dsw-radius-xs: 4px; --dsw-radius-sm: 6px; --dsw-radius-md: 8px; --dsw-radius-lg: 12px; --dsw-radius-xl: 16px; --dsw-radius-panel: 12px;
+}
+
+[data-vscode-theme-kind="dark"] {
+  --dsw-bg-base: rgb(21, 21, 23);
+  --dsw-bg-layer-1: rgb(35, 35, 36);
+  --dsw-bg-layer-2: rgb(44, 44, 46);
+  --dsw-border-l1: rgba(255, 255, 255, 0.06);
+  --dsw-border-l2: rgba(255, 255, 255, 0.12);
+  --dsw-label-primary: rgb(249, 250, 251);
+  --dsw-label-secondary: rgb(207, 211, 214);
+  --dsw-label-tertiary: rgb(173, 178, 184);
+  --dsw-label-caption: rgb(129, 133, 140);
+  --dsw-interactive-bg-hover: rgba(255, 255, 255, 0.08);
+  --dsw-specific-bubble: rgb(44, 44, 46);
+  --dsw-bubble-highlight: rgb(67, 69, 74);
+  --dsw-markdown-inline-code: rgb(41, 41, 41);
+  --dsw-markdown-code-block: rgb(27, 27, 28);
+  --dsw-link: rgb(122, 170, 255);
+  --dsw-brand: rgb(122, 170, 255);
+  --dsw-card-fill: rgb(33, 33, 35);
+  --dsw-card-fill-hover: rgb(41, 41, 41);
+  --dsw-button-primary-fill: rgb(249, 250, 251);
+  --dsw-button-primary-hover: rgb(235, 238, 242);
+  --dsw-button-ghost-active-fill: rgb(67, 69, 74);
+  --dsw-button-ghost-active-hover: rgb(97, 102, 107);
+  --dsw-tooltip-bg: rgb(67, 69, 74);
+  --dsw-state-error: rgb(242, 90, 90);
+  --dsw-state-success: rgb(34, 197, 94);
+  --dsw-state-warn: rgb(245, 158, 11);
+  --dsw-button-primary-text: rgb(15, 17, 21);
+  --dsw-shadow-lv1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 12px rgba(0, 0, 0, 0.3);
+  --dsw-shadow-lv2: 0 8px 28px rgba(0, 0, 0, 0.5);
+  --dsw-radius-xs: 4px; --dsw-radius-sm: 6px; --dsw-radius-md: 8px; --dsw-radius-lg: 12px; --dsw-radius-xl: 16px; --dsw-radius-panel: 12px;
+}
+
+/* ---------- base ---------- */
 
 html {
   height: 100%;
@@ -18,12 +118,13 @@ body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--vscode-editor-background);
-  color: var(--vscode-editor-foreground);
+  background: var(--dsw-bg-base);
+  color: var(--dsw-label-primary);
   font-family: var(--vscode-font-family);
-  font-size: var(--vscode-font-size);
+  font-size: 13px;
   font-weight: var(--vscode-font-weight, 400);
   line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
 }
 
 *,
@@ -54,7 +155,7 @@ body {
 
 .outside-notice {
   margin: 16px;
-  color: var(--vscode-descriptionForeground);
+  color: var(--dsw-label-secondary);
 }
 
 /* ---------- controls ---------- */
@@ -67,11 +168,11 @@ button {
 
 button:disabled {
   cursor: default;
-  opacity: 0.5;
+  opacity: 0.45;
 }
 
 :focus-visible {
-  outline: 1px solid var(--vscode-focusBorder);
+  outline: 1px solid var(--dsw-brand);
   outline-offset: 2px;
 }
 
@@ -80,40 +181,49 @@ button:disabled {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 26px;
+  height: 28px;
   padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: 3px;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
+  font-size: 13px;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
 }
 
 .btn-sm {
+  height: 24px;
   padding: 0 8px;
+  font-size: 12px;
 }
 
 .btn-primary {
-  background: var(--vscode-button-background);
-  color: var(--vscode-button-foreground);
+  background: var(--dsw-button-primary-fill);
+  color: var(--dsw-button-primary-text);
+  font-weight: 500;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--vscode-button-foreground) 12%, var(--vscode-button-background));
+  background: var(--dsw-button-primary-hover);
 }
 
-.btn-secondary {
-  background: var(--vscode-button-secondaryBackground);
-  color: var(--vscode-button-secondaryForeground);
+/* secondary = ghost: transparent until hovered */
+.btn-secondary,
+.btn-stop {
+  background: transparent;
+  color: var(--dsw-label-primary);
 }
 
-.btn-secondary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--vscode-button-secondaryForeground) 12%, var(--vscode-button-secondaryBackground));
+.btn-secondary:hover:not(:disabled),
+.btn-stop:hover:not(:disabled) {
+  background: var(--dsw-interactive-bg-hover);
 }
 
 .btn-stop {
-  background: var(--vscode-button-secondaryBackground);
-  color: var(--vscode-button-secondaryForeground);
+  color: var(--dsw-label-secondary);
 }
 
 .btn-send {
@@ -122,7 +232,7 @@ button:disabled {
 
 .send-glyph {
   font-size: 0.9em;
-  opacity: 0.85;
+  opacity: 0.8;
 }
 
 .stop-glyph {
@@ -135,25 +245,29 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
-  color: inherit;
+  color: var(--dsw-label-secondary);
   line-height: 1;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
 }
 
 .icon-btn:hover {
-  background: var(--vscode-list-hoverBackground);
+  background: var(--dsw-interactive-bg-hover);
+  color: var(--dsw-label-primary);
 }
 
 .spinner {
   flex: none;
   width: 12px;
   height: 12px;
-  border: 2px solid var(--vscode-descriptionForeground);
+  border: 2px solid var(--dsw-label-caption);
   border-right-color: transparent;
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
@@ -165,6 +279,19 @@ button:disabled {
   }
 }
 
+.chevron {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  clip-path: polygon(35% 15%, 75% 50%, 35% 85%);
+  transition: transform 120ms ease-out;
+}
+
+.chevron[data-open='true'] {
+  transform: rotate(90deg);
+}
+
 /* Chevrons are pseudo-elements so only the text is a flex sibling (keeps tops aligned). */
 .thought-head::before,
 .tool-head::after {
@@ -174,7 +301,7 @@ button:disabled {
   height: 12px;
   background: currentColor;
   clip-path: polygon(35% 15%, 75% 50%, 35% 85%);
-  transition: transform 0.15s ease-out;
+  transition: transform 120ms ease-out;
 }
 
 .thought-head[aria-expanded='true']::before,
@@ -189,6 +316,7 @@ button:disabled {
   flex: none;
   width: 8px;
   height: 8px;
+  margin-right: 4px;
   border: 2px solid currentColor;
   border-right-color: transparent;
   border-radius: 50%;
@@ -203,25 +331,25 @@ pre {
 
 code {
   padding: 0 4px;
-  border-radius: 3px;
-  background: var(--vscode-input-background);
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-markdown-inline-code);
+  color: var(--dsw-label-primary);
 }
 
 pre {
   margin: 0;
   padding: 8px 12px;
   max-width: 100%;
-  border: 1px solid var(--vscode-input-border);
-  border-radius: 4px;
-  background: var(--vscode-input-background);
-  color: var(--vscode-editor-foreground);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-markdown-code-block);
+  color: var(--dsw-label-primary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   overflow: auto;
 }
 
 a {
-  color: var(--vscode-textLink-foreground);
+  color: var(--dsw-link);
   text-decoration: none;
 }
 
@@ -234,13 +362,126 @@ a:hover {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--vscode-textLink-foreground);
+  color: var(--dsw-link);
   font: inherit;
   text-decoration: underline dotted;
   overflow-wrap: anywhere;
 }
 
-/* ---------- runtime banner ---------- */
+/* ---------- header: wordmark · tabs · new / history ---------- */
+
+.header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 40px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--dsw-border-l1);
+  background: transparent;
+}
+
+.wordmark {
+  flex: none;
+  padding-right: 8px;
+  font-family: 'DSH Montserrat', var(--vscode-font-family);
+  font-weight: 500;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: var(--dsw-label-tertiary);
+  user-select: none;
+}
+
+.header-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.tab {
+  flex: 0 0 auto; /* never squeeze a tab below its minimum; the strip scrolls instead */
+  position: relative;
+  min-width: 120px;
+  max-width: 220px;
+  display: flex;
+  align-items: center;
+}
+
+.tab[data-active='true']::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--dsw-brand); /* the one selection accent */
+}
+
+.tab-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 40px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-label-tertiary);
+  font-family: 'DSH Montserrat', var(--vscode-font-family);
+  font-size: 12px;
+  font-weight: 500;
+  transition: color 120ms ease;
+}
+
+.tab-select:hover {
+  color: var(--dsw-label-secondary);
+}
+
+.tab[data-active='true'] .tab-select {
+  color: var(--dsw-label-primary);
+}
+
+.tab-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab-close {
+  flex: none;
+  width: 24px;
+  height: 28px;
+  margin-right: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-label-caption);
+  line-height: 1;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.tab-close:hover {
+  background: var(--dsw-interactive-bg-hover);
+  color: var(--dsw-label-primary);
+}
+
+/* ---------- runtime banner (below the header) ---------- */
 
 .banner {
   flex: none;
@@ -249,8 +490,9 @@ a:hover {
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--vscode-panel-border);
-  background: var(--vscode-editorWidget-background);
+  border-bottom: 1px solid var(--dsw-border-l1);
+  background: var(--dsw-bg-layer-1);
+  color: var(--dsw-label-secondary);
 }
 
 .banner-icon {
@@ -260,15 +502,15 @@ a:hover {
 }
 
 .banner[data-kind='info'] .banner-icon {
-  color: var(--vscode-textLink-foreground);
+  color: var(--dsw-brand);
 }
 
 .banner[data-kind='warn'] .banner-icon {
-  color: var(--vscode-charts-yellow);
+  color: var(--dsw-state-warn);
 }
 
 .banner[data-kind='error'] .banner-icon {
-  color: var(--vscode-errorForeground);
+  color: var(--dsw-state-error);
 }
 
 .banner-text {
@@ -283,73 +525,6 @@ a:hover {
   gap: 8px;
 }
 
-/* ---------- tab strip ---------- */
-
-.tabs {
-  flex: none;
-  display: flex;
-  min-height: 36px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  border-bottom: 1px solid var(--vscode-panel-border);
-  background: var(--vscode-editorWidget-background);
-}
-
-.tab {
-  flex: 0 0 auto; /* never squeeze a tab below its minimum; the strip scrolls instead */
-  min-width: 120px;
-  max-width: 220px;
-  display: flex;
-  align-items: center;
-  border-right: 1px solid var(--vscode-panel-border);
-}
-
-.tab[data-active='true'] {
-  background: var(--vscode-editor-background);
-}
-
-.tab-select {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 36px;
-  padding: 0 8px;
-  border: 0;
-  background: transparent;
-  color: var(--vscode-descriptionForeground);
-}
-
-.tab[data-active='true'] .tab-select {
-  color: var(--vscode-foreground);
-}
-
-.tab-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tab-close {
-  flex: none;
-  width: 24px;
-  height: 36px;
-  margin-right: 4px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--vscode-descriptionForeground);
-  line-height: 1;
-}
-
-.tab-close:hover {
-  background: var(--vscode-list-hoverBackground);
-  color: var(--vscode-foreground);
-}
-
 /* ---------- message stream ---------- */
 
 .stream {
@@ -357,8 +532,8 @@ a:hover {
   min-height: 64px; /* keep some conversation visible when sticky cards compete for height */
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px;
+  gap: 16px;
+  padding: 16px 16px 12px;
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -371,11 +546,12 @@ a:hover {
   gap: 8px;
   padding: 16px;
   text-align: center;
-  color: var(--vscode-descriptionForeground);
+  color: var(--dsw-label-tertiary);
 }
 
 .empty-hint {
-  font-size: 0.92em;
+  font-size: 12px;
+  color: var(--dsw-label-caption);
 }
 
 .msg-user {
@@ -386,9 +562,9 @@ a:hover {
 
 .msg-user .bubble {
   padding: 8px 12px;
-  border: 1px solid var(--vscode-input-border);
-  border-radius: 8px;
-  background: var(--vscode-input-background);
+  border: 0;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-specific-bubble);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -401,6 +577,7 @@ a:hover {
 .md-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  font-size: 14px;
 }
 
 .stream-cursor {
@@ -408,7 +585,7 @@ a:hover {
   width: 2px;
   height: 1em;
   vertical-align: -0.15em;
-  background: var(--vscode-editor-foreground);
+  background: var(--dsw-label-primary);
   animation: blink 1s steps(2, start) infinite;
 }
 
@@ -421,9 +598,9 @@ a:hover {
 .codeblock {
   margin: 8px 0;
   max-width: 100%;
-  border: 1px solid var(--vscode-input-border);
-  border-radius: 4px;
-  background: var(--vscode-input-background);
+  border: 1px solid var(--dsw-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-markdown-code-block);
   overflow: hidden;
 }
 
@@ -439,17 +616,18 @@ a:hover {
   padding: 0 12px;
   height: 24px;
   align-items: center;
-  border-bottom: 1px solid var(--vscode-input-border);
-  color: var(--vscode-descriptionForeground);
+  border-bottom: 1px solid var(--dsw-border-l1);
+  color: var(--dsw-label-caption);
   font-family: var(--vscode-editor-font-family);
   font-size: var(--vscode-editor-font-size);
 }
 
-/* ---------- thought ---------- */
+/* ---------- thought: muted, hairline left rule ---------- */
 
 .thought {
-  color: var(--vscode-descriptionForeground);
-  font-style: italic;
+  padding-left: 12px;
+  border-left: 1px solid var(--dsw-border-l2);
+  color: var(--dsw-label-tertiary);
 }
 
 .thought-head {
@@ -464,19 +642,17 @@ a:hover {
 
 .thought-body {
   margin-top: 4px;
-  padding-left: 12px;
-  border-left: 2px solid var(--vscode-panel-border);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-/* ---------- tool card ---------- */
+/* ---------- tool card: card-fill + hairline, status in state colors ---------- */
 
 .tool-card {
   min-width: 0;
-  border: 1px solid var(--vscode-panel-border);
-  border-radius: 4px;
-  background: var(--vscode-editorWidget-background);
+  border: 1px solid var(--dsw-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-card-fill);
 }
 
 .tool-head {
@@ -487,9 +663,15 @@ a:hover {
   min-height: 32px;
   padding: 4px 8px;
   border: 0;
+  border-radius: var(--dsw-radius-md);
   background: transparent;
-  color: var(--vscode-foreground);
+  color: var(--dsw-label-primary);
   text-align: left;
+  transition: background-color 120ms ease;
+}
+
+.tool-head:hover {
+  background: var(--dsw-card-fill-hover);
 }
 
 .tool-title {
@@ -523,15 +705,15 @@ a:hover {
 }
 
 .status-ok {
-  color: var(--vscode-charts-green);
+  color: var(--dsw-state-success);
 }
 
 .status-err {
-  color: var(--vscode-errorForeground);
+  color: var(--dsw-state-error);
 }
 
 .status-cancelled {
-  color: var(--vscode-charts-yellow);
+  color: var(--dsw-state-warn);
 }
 
 /* ---------- permission card ---------- */
@@ -544,27 +726,29 @@ a:hover {
   flex: 0 0.3 auto; /* shrinks reluctantly (and scrolls) rather than push the composer out */
   min-height: 0;
   overflow-y: auto;
-  padding: 8px 12px;
-  border-top: 1px solid var(--vscode-panel-border);
+  padding: 8px 16px;
+  border-top: 1px solid var(--dsw-border-l1);
 }
 
-.perm-card {
+.perm-card,
+.question-card {
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 12px;
-  border: 1px solid var(--vscode-input-border);
-  border-left: 3px solid var(--vscode-charts-yellow);
-  border-radius: 4px;
-  background: var(--vscode-editorWidget-background);
+  border: 1px solid var(--dsw-border-l1);
+  border-left: 2px solid var(--dsw-brand);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-card-fill);
 }
 
-.perm-head {
+.perm-head,
+.question-head {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .perm-badge {
@@ -575,23 +759,30 @@ a:hover {
   width: 16px;
   height: 16px;
   border-radius: 8px;
-  background: var(--vscode-charts-yellow);
-  color: var(--vscode-editor-background);
+  background: var(--dsw-state-warn);
+  color: var(--dsw-bg-base);
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
 }
 
-.perm-title {
+.perm-title,
+.question-title {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.perm-input {
+.perm-input,
+.question-plan {
+  min-width: 0;
   max-height: 120px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-markdown-code-block);
 }
 
-.perm-actions {
+.perm-actions,
+.question-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -601,12 +792,13 @@ a:hover {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: var(--vscode-descriptionForeground);
+  color: var(--dsw-label-secondary);
 }
 
-.perm-remember input {
+.perm-remember input,
+.question-option input {
   margin: 0;
-  accent-color: var(--vscode-button-background);
+  accent-color: var(--dsw-brand);
 }
 
 /* ---------- question cards (ask_user_question) ---------- */
@@ -623,8 +815,8 @@ a:hover {
   gap: 8px;
   max-height: 45vh;
   overflow-y: auto;
-  padding: 8px 12px;
-  border-top: 1px solid var(--vscode-panel-border);
+  padding: 8px 16px;
+  border-top: 1px solid var(--dsw-border-l1);
 }
 
 /* Sticky copies never push the composer out of the webview: tall cards (and stacks of
@@ -634,41 +826,17 @@ a:hover {
   overflow-y: auto;
 }
 
-.question-card {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--vscode-input-border);
-  border-left: 3px solid var(--vscode-textLink-foreground);
-  border-radius: 4px;
-  background: var(--vscode-editorWidget-background);
-}
-
-.question-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-weight: 600;
-}
-
 .question-badge {
   flex: none;
   width: 16px;
   height: 16px;
   border-radius: 8px;
-  background: var(--vscode-textLink-foreground);
-  color: var(--vscode-editor-background);
+  background: var(--dsw-brand);
+  color: var(--dsw-bg-base);
   font-size: 11px;
   font-weight: 700;
   line-height: 16px;
   text-align: center;
-}
-
-.question-title {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .question-item {
@@ -683,7 +851,7 @@ a:hover {
 
 .question-header {
   padding: 0;
-  color: var(--vscode-descriptionForeground);
+  color: var(--dsw-label-caption);
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -696,26 +864,22 @@ a:hover {
 
 .question-detail {
   min-width: 0;
-  color: var(--vscode-descriptionForeground);
+  color: var(--dsw-label-secondary);
 }
 
 .question-detail-toggle {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--vscode-textLink-foreground);
+  color: var(--dsw-link);
   font-size: 11px;
   line-height: 16px;
 }
 
 .question-plan {
-  min-width: 0;
   max-height: 280px;
   padding: 8px 12px;
   overflow: auto;
-  border: 1px solid var(--vscode-input-border);
-  border-radius: 4px;
-  background: var(--vscode-input-background);
 }
 
 .question-options {
@@ -730,24 +894,23 @@ a:hover {
   gap: 8px;
   min-width: 0;
   padding: 4px 8px;
-  border: 1px solid transparent;
-  border-radius: 4px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
   cursor: pointer;
+  transition: background-color 120ms ease;
 }
 
 .question-option:hover {
-  background: var(--vscode-list-hoverBackground);
+  background: var(--dsw-interactive-bg-hover);
 }
 
 .question-option:has(input:checked) {
-  border-color: var(--vscode-input-border);
-  background: var(--vscode-input-background);
+  background: var(--dsw-bubble-highlight); /* selection accent */
 }
 
 .question-option input {
   flex: none;
   margin: 4px 0 0;
-  accent-color: var(--vscode-button-background);
 }
 
 .question-option-body {
@@ -762,31 +925,34 @@ a:hover {
 }
 
 .question-option-desc {
-  color: var(--vscode-descriptionForeground);
-  font-size: 11px;
+  color: var(--dsw-label-secondary);
+  font-size: 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.question-input {
+.question-input,
+.modal-filter-input {
   width: 100%;
-  height: 26px;
+  height: 28px;
   padding: 0 8px;
-  border: 1px solid var(--vscode-input-border);
-  border-radius: 3px;
-  background: var(--vscode-input-background);
-  color: var(--vscode-input-foreground);
+  border: 1px solid var(--dsw-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-bg-base);
+  color: var(--dsw-label-primary);
   font: inherit;
+  transition: border-color 120ms ease;
 }
 
-.question-input::placeholder {
-  color: var(--vscode-descriptionForeground);
+.question-input:focus,
+.modal-filter-input:focus {
+  outline: 0;
+  border-color: var(--dsw-brand);
 }
 
-.question-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.question-input::placeholder,
+.modal-filter-input::placeholder {
+  color: var(--dsw-label-caption);
 }
 
 /* answered / expired: muted one-liners, no controls */
@@ -795,8 +961,8 @@ a:hover {
   max-width: 100%;
   padding: 0 8px;
   text-align: center;
-  color: var(--vscode-descriptionForeground);
-  font-size: 11px;
+  color: var(--dsw-label-caption);
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 
@@ -804,16 +970,16 @@ a:hover {
 
 .notice {
   padding: 8px 12px;
-  border: 1px solid var(--vscode-panel-border);
-  border-radius: 4px;
-  background: var(--vscode-editorWidget-background);
-  color: var(--vscode-descriptionForeground);
+  border: 1px solid var(--dsw-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-card-fill);
+  color: var(--dsw-label-secondary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .notice[data-level='error'] {
-  color: var(--vscode-errorForeground);
+  color: var(--dsw-state-error);
 }
 
 /* host `tab.notice`: muted, centred, always the last line of the stream */
@@ -822,8 +988,8 @@ a:hover {
   max-width: 100%;
   padding: 0 8px;
   text-align: center;
-  color: var(--vscode-descriptionForeground);
-  font-size: 11px;
+  color: var(--dsw-label-caption);
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 
@@ -832,7 +998,7 @@ a:hover {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 0 12px;
+  padding: 0 16px;
 }
 
 .toast {
@@ -840,9 +1006,10 @@ a:hover {
   align-items: flex-start;
   gap: 8px;
   padding: 4px 4px 4px 12px;
-  border: 1px solid var(--vscode-panel-border);
-  border-radius: 4px;
-  background: var(--vscode-editorWidget-background);
+  border: 1px solid var(--dsw-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-card-fill);
+  box-shadow: var(--dsw-shadow-lv1);
 }
 
 .toast::before {
@@ -850,16 +1017,16 @@ a:hover {
 }
 
 .toast[data-level='info']::before {
-  color: var(--vscode-textLink-foreground);
+  color: var(--dsw-brand);
 }
 
 .toast[data-level='warn']::before {
-  color: var(--vscode-charts-yellow);
+  color: var(--dsw-state-warn);
 }
 
 .toast[data-level='error']::before {
   content: '✕';
-  color: var(--vscode-errorForeground);
+  color: var(--dsw-state-error);
 }
 
 .toast-text {
@@ -874,15 +1041,15 @@ a:hover {
   height: 20px;
   padding: 0;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--dsw-radius-xs);
   background: transparent;
-  color: var(--vscode-descriptionForeground);
+  color: var(--dsw-label-caption);
   line-height: 1;
 }
 
 .toast-close:hover {
-  background: var(--vscode-list-hoverBackground);
-  color: var(--vscode-foreground);
+  background: var(--dsw-interactive-bg-hover);
+  color: var(--dsw-label-primary);
 }
 
 /* ---------- composer ---------- */
@@ -893,8 +1060,9 @@ a:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 8px 12px 12px;
-  border-top: 1px solid var(--vscode-panel-border);
+  padding: 8px 16px 12px;
+  border-top: 1px solid var(--dsw-border-l1);
+  background: transparent;
 }
 
 .composer-toolbar {
@@ -908,36 +1076,15 @@ a:hover {
 .runtime-chip {
   display: inline-flex;
   align-items: center;
-  height: 26px;
+  height: 24px;
   padding: 0 8px;
-  border-radius: 4px;
-  background: var(--vscode-badge-background);
-  color: var(--vscode-badge-foreground);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-bg-layer-2);
+  color: var(--dsw-label-secondary);
   font-size: 11px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.chip {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  height: 26px;
-  max-width: 100%;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: 13px;
-  background: var(--vscode-badge-background);
-  color: var(--vscode-badge-foreground);
-  font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.chip:hover {
-  background: color-mix(in srgb, var(--vscode-badge-foreground) 12%, var(--vscode-badge-background));
 }
 
 .usage {
@@ -960,30 +1107,57 @@ a:hover {
 
 .usage-bar::-webkit-progress-bar {
   border-radius: 2px;
-  background: var(--vscode-input-background);
+  background: var(--dsw-bg-layer-2);
 }
 
 .usage-bar::-webkit-progress-value {
   border-radius: 2px;
-  background: var(--vscode-charts-green);
+  background: var(--dsw-state-success);
 }
 
 .usage[data-level='warn'] .usage-bar::-webkit-progress-value {
-  background: var(--vscode-charts-yellow);
+  background: var(--dsw-state-warn);
 }
 
 .usage[data-level='critical'] .usage-bar::-webkit-progress-value {
-  background: var(--vscode-charts-red);
+  background: var(--dsw-state-error);
 }
 
 .usage-text {
   flex: none;
-  color: var(--vscode-descriptionForeground);
+  color: var(--dsw-label-caption);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
+/* changed-files chip: ghost */
+.chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  max-width: 100%;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-label-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.chip:hover {
+  background: var(--dsw-interactive-bg-hover);
+  color: var(--dsw-label-primary);
+}
+
+/* pickers: ghost dropdowns */
 .picker {
   display: inline-flex;
   align-items: center;
@@ -995,24 +1169,49 @@ a:hover {
 .picker-label {
   display: inline-flex;
   align-items: center;
-  height: 26px;
-  color: var(--vscode-descriptionForeground);
+  height: 24px;
+  color: var(--dsw-label-tertiary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .picker select {
-  height: 26px;
+  height: 24px;
   min-width: 0;
   max-width: 160px;
   padding: 0 4px;
-  border: 1px solid var(--vscode-input-border);
-  border-radius: 3px;
-  background: var(--vscode-input-background);
-  color: var(--vscode-input-foreground);
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-label-primary);
   font: inherit;
   text-overflow: ellipsis;
+  transition: background-color 120ms ease;
+}
+
+.picker select:hover {
+  background: var(--dsw-interactive-bg-hover);
+}
+
+/* skeleton while the runtime session is being created (no options yet) */
+.picker-skeleton .skeleton-bar {
+  display: inline-block;
+  width: 72px;
+  height: 12px;
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-interactive-bg-hover);
+  animation: skeleton 1.2s ease-in-out infinite;
+}
+
+@keyframes skeleton {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
 .composer-input-wrap {
@@ -1026,22 +1225,23 @@ a:hover {
   max-height: 160px;
   padding: 8px 12px;
   resize: none;
-  border: 1px solid var(--vscode-input-border);
-  border-radius: 4px;
-  background: var(--vscode-input-background);
-  color: var(--vscode-input-foreground);
+  border: 1px solid var(--dsw-border-l2);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-bg-layer-1);
+  color: var(--dsw-label-primary);
   font: inherit;
   line-height: 1.45;
   overflow-y: auto;
+  transition: border-color 120ms ease;
 }
 
 .composer-input:focus {
-  outline: 1px solid var(--vscode-focusBorder);
-  outline-offset: -1px;
+  outline: 0;
+  border-color: var(--dsw-brand);
 }
 
 .composer-input::placeholder {
-  color: var(--vscode-descriptionForeground);
+  color: var(--dsw-label-caption);
 }
 
 .composer-input:disabled {
@@ -1058,9 +1258,9 @@ a:hover {
 .composer-hint {
   flex: 1 1 auto;
   min-width: 0;
-  line-height: 26px;
-  color: var(--vscode-descriptionForeground);
-  font-size: 11px;
+  line-height: 28px;
+  color: var(--dsw-label-caption);
+  font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1068,9 +1268,9 @@ a:hover {
 
 .bridge-hint {
   flex: none;
-  line-height: 26px;
-  color: var(--vscode-descriptionForeground);
-  font-size: 11px;
+  line-height: 28px;
+  color: var(--dsw-label-caption);
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -1084,9 +1284,10 @@ a:hover {
   max-height: 240px;
   padding: 4px;
   overflow-y: auto;
-  border: 1px solid var(--vscode-panel-border);
-  border-radius: 4px;
-  background: var(--vscode-editorWidget-background);
+  border: 1px solid var(--dsw-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-bg-layer-1);
+  box-shadow: var(--dsw-shadow-lv2);
 }
 
 .slash-item {
@@ -1096,13 +1297,14 @@ a:hover {
   width: 100%;
   padding: 4px 8px;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
   text-align: left;
+  transition: background-color 120ms ease;
 }
 
 .slash-item[data-active='true'] {
-  background: var(--vscode-list-hoverBackground);
+  background: var(--dsw-interactive-bg-hover);
 }
 
 .slash-name {
@@ -1114,34 +1316,35 @@ a:hover {
 .slash-about {
   flex: 1 1 auto;
   min-width: 0;
-  color: var(--vscode-descriptionForeground);
+  color: var(--dsw-label-tertiary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* ---------- session picker (modal) ---------- */
+/* ---------- session history (overlay) ---------- */
 
 .modal-backdrop {
   position: absolute;
   inset: 0;
   z-index: 10;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: color-mix(in srgb, var(--vscode-editor-foreground) 18%, transparent);
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 44px 8px 16px;
+  background: color-mix(in srgb, var(--dsw-bg-base) 60%, transparent);
 }
 
 .modal {
   width: 100%;
-  max-width: 520px;
+  max-width: 480px;
   max-height: 100%;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--vscode-panel-border);
-  border-radius: 4px;
-  background: var(--vscode-editorWidget-background);
+  border: 1px solid var(--dsw-border-l1);
+  border-radius: var(--dsw-radius-panel);
+  background: var(--dsw-bg-layer-1);
+  box-shadow: var(--dsw-shadow-lv2);
   overflow: hidden;
 }
 
@@ -1149,72 +1352,99 @@ a:hover {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--vscode-panel-border);
+  gap: 4px;
+  padding: 8px 8px 8px 16px;
 }
 
 .modal-title {
   flex: 1 1 auto;
-  font-weight: 600;
+  font-family: 'DSH Montserrat', var(--vscode-font-family);
+  font-weight: 500;
+  font-size: 13px;
+}
+
+.modal-filter {
+  flex: none;
+  padding: 0 12px 8px;
 }
 
 .modal-list {
   min-height: 0;
-  padding: 4px;
+  padding: 0 4px 4px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
 }
 
+.session-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.session-group-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 8px 4px;
+  background: var(--dsw-bg-layer-1);
+  color: var(--dsw-label-caption);
+  font-family: 'DSH Montserrat', var(--vscode-font-family);
+  font-weight: 500;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .session-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
-  column-gap: 8px;
+  gap: 8px;
+  width: 100%;
   padding: 8px;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
+  color: var(--dsw-label-primary);
   text-align: left;
+  transition: background-color 120ms ease;
 }
 
 .session-row:hover {
-  background: var(--vscode-list-hoverBackground);
+  background: var(--dsw-interactive-bg-hover);
 }
 
-.session-title,
-.session-cwd {
+.session-title {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  grid-column: 1;
 }
 
-.session-cwd {
-  color: var(--vscode-descriptionForeground);
-  font-size: 11px;
+.session-time {
+  flex: none;
+  color: var(--dsw-label-caption);
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .badge {
-  grid-column: 2;
-  grid-row: 1 / span 2;
+  flex: none;
   padding: 0 8px;
   border-radius: 8px;
-  background: var(--vscode-badge-background);
-  color: var(--vscode-badge-foreground);
+  background: var(--dsw-bg-layer-2);
+  color: var(--dsw-label-secondary);
   font-size: 11px;
   line-height: 16px;
 }
 
 .modal-empty {
-  padding: 16px;
+  padding: 24px 16px;
   text-align: center;
-  color: var(--vscode-descriptionForeground);
+  color: var(--dsw-label-tertiary);
 }
 
-/* ---------- scrollbars (the webview has no VS Code scrollbar styling) ---------- */
+/* ---------- scrollbars ---------- */
 
 ::-webkit-scrollbar {
   width: 10px;
@@ -1223,11 +1453,11 @@ a:hover {
 
 ::-webkit-scrollbar-thumb {
   border-radius: 5px;
-  background: color-mix(in srgb, var(--vscode-editor-foreground) 25%, transparent);
+  background: color-mix(in srgb, var(--dsw-label-primary) 12%, transparent);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--vscode-editor-foreground) 40%, transparent);
+  background: color-mix(in srgb, var(--dsw-label-primary) 22%, transparent);
 }
 
 ::-webkit-scrollbar-track,
@@ -1239,12 +1469,20 @@ a:hover {
   .spinner,
   .stream-cursor,
   .tab[data-status='streaming'] .tab-select::before,
-  .tab[data-status='awaiting_permission'] .tab-select::before {
+  .tab[data-status='awaiting_permission'] .tab-select::before,
+  .picker-skeleton .skeleton-bar {
     animation: none;
   }
 
   .thought-head::before,
-  .tool-head::after {
+  .tool-head::after,
+  .btn,
+  .icon-btn,
+  .chip,
+  .question-option,
+  .picker select,
+  .tool-head,
+  .composer-input {
     transition: none;
   }
 }

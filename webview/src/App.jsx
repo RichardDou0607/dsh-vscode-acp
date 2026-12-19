@@ -4,7 +4,7 @@ import { UI, activeTab as selectActiveTab, draftOf, initialState, isThoughtColla
 import { parseSlash } from './slash.js'
 import { I18nContext, normalizeLocale, setLocale, translate } from './i18n/index.js'
 import Banner from './components/Banner.jsx'
-import Tabs from './components/Tabs.jsx'
+import Header from './components/Header.jsx'
 import Message from './components/Message.jsx'
 import Thought from './components/Thought.jsx'
 import ToolCard from './components/ToolCard.jsx'
@@ -34,7 +34,7 @@ const STOP_NOTE_KEY = {
 }
 
 /**
- * Layout: [runtime banner] [tab strip when >1 tab] [scrolling message stream]
+ * Layout: [header: tabs + new/history] [runtime banner] [scrolling message stream]
  * [sticky permission card] [sticky question cards] [toasts] [composer]. The pending
  * permission and open questions render inline at their tool items and, while the
  * inline card is clipped, sticky above the composer (same handlers for both).
@@ -312,15 +312,15 @@ export default function App({ vscode, subscribe }) {
   return (
     <I18nContext.Provider value={locale}>
     <div class="app">
+      <Header
+        tabs={state.tabs}
+        activeTabId={tabId}
+        onSelect={(id) => post({ type: FROM_WEBVIEW.SET_ACTIVE_TAB, tabId: id })}
+        onClose={(id) => post({ type: FROM_WEBVIEW.CLOSE_SESSION, tabId: id })}
+        onNewSession={() => post({ type: FROM_WEBVIEW.NEW_SESSION })}
+        onOpenHistory={() => dispatch({ type: UI.SET_SESSION_PICKER, open: true })}
+      />
       {runtime?.banner && <Banner banner={runtime.banner} onAction={(id) => post({ type: 'bannerAction', id })} />}
-      {state.tabs.length > 1 && (
-        <Tabs
-          tabs={state.tabs}
-          activeTabId={tabId}
-          onSelect={(id) => post({ type: FROM_WEBVIEW.SET_ACTIVE_TAB, tabId: id })}
-          onClose={(id) => post({ type: FROM_WEBVIEW.CLOSE_SESSION, tabId: id })}
-        />
-      )}
       <div class="stream" data-stream ref={streamRef} role="log" aria-label={t('app.streamLabel')} onScroll={onStreamScroll}>
         {streamContent()}
       </div>
@@ -363,15 +363,13 @@ export default function App({ vscode, subscribe }) {
         onCancel={() => tabId && post({ type: FROM_WEBVIEW.CANCEL, tabId })}
         onConfig={(configId, value) => tabId && post({ type: FROM_WEBVIEW.SET_CONFIG, tabId, configId, value })}
         onNewSession={() => post({ type: FROM_WEBVIEW.NEW_SESSION })}
-        onOpenSessions={() => dispatch({ type: UI.SET_SESSION_PICKER, open: true })}
       />
       {state.ui.sessionPickerOpen && (
         <SessionPicker
           sessions={state.sessions}
-          onPick={(sessionId) => {
-            closePicker()
-            post({ type: FROM_WEBVIEW.RESUME_SESSION, sessionId })
-          }}
+          tabs={state.tabs}
+          onActivate={(id) => post({ type: FROM_WEBVIEW.SET_ACTIVE_TAB, tabId: id })}
+          onResume={(sessionId) => post({ type: FROM_WEBVIEW.RESUME_SESSION, sessionId })}
           onClose={closePicker}
           onRefresh={() => post({ type: FROM_WEBVIEW.REFRESH_SESSIONS })}
         />
