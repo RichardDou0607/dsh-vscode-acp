@@ -1,0 +1,15 @@
+# dsh-vscode-bridge bundle patch: registers the companion plugin row and the ask_user_question tool.
+# The shipped `acp` template composes the user-questions *service* (plan-review/approval intents)
+# but not the model-facing tool row; without it the agent can never ask, so the bridge would have
+# nothing to forward. The `workspace-changes` recorder is NOT composed here: it hard-depends on the
+# desktop-only `fs` service, which `acp` lacks (verified 2026-12-19: with the row inserted, no
+# `workspace/changes` event is ever announced). The plugin keeps its `session/event` listener, so a
+# future profile that composes the recorder gets change forwarding for free.
+# Install into a profile derived from `acp` (see docs/companion.md):
+#   dsh --profile vscode --from-default-profile acp
+#   dsh plugin --profile vscode add <path-to-this-directory>
+- insert:
+    - id: tool-ask-user
+      name: '@deepseek-ai/dsh-tool-ask-user'
+    - id: dsh-vscode-bridge
+      name: dsh-vscode-bridge

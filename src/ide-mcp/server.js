@@ -58,6 +58,8 @@ export async function startIdeMcpServer({ port, token, tools, log, host = '127.0
   log.info(`IDE MCP server listening on http://${host}:${actual}/mcp (${tools.length} tool(s)${fellBack ? ', port fallback' : ''})`)
   return {
     url: `http://${host}:${actual}/mcp`, port: actual, token, fellBack, hits,
+    /** The underlying server so the companion bridge can share it (see src/bridge/server.js). */
+    server: http,
     close: () => new Promise((resolve) => { http.closeAllConnections?.(); http.close(() => resolve()) }),
   }
 }

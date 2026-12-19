@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import {
   createTab, setUserMessage, applyUpdate, addPermission, resolvePermission, endTurn, failTurn, setDisconnected,
   setSession, setConfig, flattenConfigOptions, toolTitleOf, DEFAULT_TITLE,
+  addQuestion, resolveQuestion, expireQuestion, setChangedFiles,
 } from '../../src/session/store.js'
 import { PermissionPolicy } from '../../src/session/permission.js'
 import { SessionRegistry } from '../../src/session/registry.js'
@@ -237,4 +238,44 @@ test('SessionRegistry: open/close/active/bind/inFlight, serialize → restore ro
   assert.equal(r3.restore({ tabs: [{ junk: 1 }, { tabId: 'ok' }] }), 1)
   assert.equal(r3.activeTabId, 'ok')
   assert.equal(r3.setActive('missing'), false)
+})
+
+test('questions (Phase 4): add → status awaiting, resolve with the sent answer, expire keeps it visible, dedupe by requestId', () => {
+  let tab = setUserMessage(createTab({ tabId: 'T', cwd: '/w' }), 'please ask me')
+  const q = { requestId: 'call_1', callId: 'call_1', questions: [{ id: 'q1', question: 'Which?', options: [{ label: 'A' }, { label: 'B' }], multiSelect: false }], intent: null }
+  tab = addQuestion(tab, q)
+  assert.equal(tab.status, TAB_STATUS.AWAITING_PERMISSION)
+  assert.equal(tab.questions.length, 1)
+  assert.equal(tab.questions[0].status, 'open')
+  assert.equal(addQuestion(tab, q), tab, 'same requestId twice is a no-op')
+  tab = resolveQuestion(tab, 'call_1', [{ id: 'q1', selected: ['B'] }])
+  assert.equal(tab.questions[0].status, 'answered')
+  assert.deepEqual(tab.questions[0].answer, [{ id: 'q1', selected: ['B'] }])
+  assert.equal(tab.status, TAB_STATUS.STREAMING, 'turn still in flight → back to streaming')
+  tab = addQuestion(tab, { requestId: 'call_2', questions: [{ id: 'q1', question: 'Timed?' }] })
+  tab = expireQuestion(tab, 'call_2')
+  assert.equal(tab.questions[1].status, 'expired')
+  assert.equal(expireQuestion(tab, 'nope'), tab)
+  assert.equal(resolveQuestion(tab, 'call_1', []), tab, 'answering twice is a no-op')
+})
+
+test('questions: a turn ending with an open question expires it (no dangling card); disconnect too', () => {
+  let tab = setUserMessage(createTab({ tabId: 'T', cwd: '/w' }), 'hi')
+  tab = addQuestion(tab, { requestId: 'r1', questions: [{ id: 'q', question: '?' }] })
+  tab = endTurn(tab, 'cancelled')
+  assert.equal(tab.questions[0].status, 'expired')
+  tab = addQuestion(tab, { requestId: 'r2', questions: [{ id: 'q', question: '?' }] })
+  tab = failTurn(tab, 'boom')
+  assert.equal(tab.questions[1].status, 'expired')
+  tab = addQuestion(tab, { requestId: 'r3', questions: [{ id: 'q', question: '?' }] })
+  tab = setDisconnected(tab)
+  assert.equal(tab.questions[2].status, 'expired')
+})
+
+test('changedFiles (Phase 4): last summary wins and keeps display names', () => {
+  let tab = createTab({ tabId: 'T', cwd: '/w' })
+  tab = setChangedFiles(tab, { seq: 10, files: [{ path: '/w/a.ts', display: 'a.ts' }, { path: '/w/b.ts' }] })
+  assert.deepEqual(tab.changedFiles, [{ path: '/w/a.ts', display: 'a.ts' }, { path: '/w/b.ts', display: '/w/b.ts' }])
+  tab = setChangedFiles(tab, { seq: 11, files: [{ path: '/w/c.ts', display: 'c.ts' }] })
+  assert.equal(tab.changedFiles.length, 1)
 })

@@ -18,7 +18,7 @@ import { resolveRuntime, DEFAULT_PIN, compareVersions, parseVersion } from './ru
 import { ProcessManager } from './runtime/process.js'
 import { AcpClient } from './acp/client.js'
 import { classifyError, userMessage, ERROR_KIND } from './acp/errors.js'
-import { createTab, setUserMessage, applyUpdate, addPermission, resolvePermission, endTurn, failTurn, setDisconnected, setSession, setConfig, toolTitleOf } from './session/store.js'
+import { createTab, setUserMessage, applyUpdate, addPermission, resolvePermission, endTurn, failTurn, setDisconnected, setSession, setConfig, toolTitleOf, addQuestion, resolveQuestion, expireQuestion, setChangedFiles } from './session/store.js'
 import { buildPromptText } from './session/attach.js'
 import { PermissionPolicy } from './session/permission.js'
 import { SessionRegistry } from './session/registry.js'
@@ -27,7 +27,9 @@ import { createIdeTools } from './ide-mcp/tools.js'
 import { DiffReviewManager } from './ide-mcp/diff-review.js'
 import { WebviewBridge } from './webview/bridge.js'
 import { createPatchCoalescer } from './webview/coalesce.js'
-import { FROM_WEBVIEW, FROM_HOST, RUNTIME_STATE, TAB_STATUS, BANNER_ACTION, PERMISSION_MODE } from './shared/protocol.js'
+import { attachBridgeServer } from './bridge/server.js'
+import { FROM_WEBVIEW, FROM_HOST, RUNTIME_STATE, TAB_STATUS, BANNER_ACTION, PERMISSION_MODE, BRIDGE } from './shared/protocol.js'
+import { childEnv } from './runtime/env.js'
 
 const STATE_KEY = 'dshAcp.registry'
 const TITLES_KEY = 'dshAcp.sessionTitles'
@@ -52,10 +54,12 @@ export class Controller {
     this.pm = null
     this.acp = null
     this.mcp = null
+    /** Companion sidecar (PLAN Phase 4): null until the IDE MCP server exists. */
+    this.bridge = null
     this.resolved = null
     this.starting = null
     this.stopping = false
-    this.runtime = { state: RUNTIME_STATE.UNRESOLVED, attempt: 0, version: null, source: null, banner: null }
+    this.runtime = { state: RUNTIME_STATE.UNRESOLVED, attempt: 0, version: null, source: null, banner: null, bridge: 'unavailable' }
     /** Paths written by accepted openDiff proposals (PLAN Phase 2 task 4); workspace-scoped like the registry. */
     this.accepted = new Set(workspaceState.get(ACCEPTED_KEY) ?? [])
     /** Created in #start() so a stop() → start() cycle (runtime re-resolution) gets a fresh one. */
@@ -135,6 +139,18 @@ export class Controller {
     if (!token) { token = randomUUID(); await this.secrets.store(TOKEN_KEY, token) }
     if (this.mcp) { await this.mcp.close().catch(() => {}); this.mcp = null }
     this.mcp = await startIdeMcpServer({ port: settings.ideMcpPort, token, tools: this.#ideTools(), log: this.log })
+    if (this.bridge) { await this.bridge.close().catch(() => {}); this.bridge = null }
+    this.bridge = attachBridgeServer(this.mcp.server, {
+      token,
+      log: this.log,
+      onQuestion: (msg) => this.#onBridgeQuestion(msg),
+      onQuestionExpired: (msg) => this.#onBridgeQuestionExpired(msg),
+      onChanges: (msg) => this.#onBridgeChanges(msg),
+      onConnection: () => this.#refreshBridgeState(),
+      onDisconnect: () => this.#refreshBridgeState(),
+    })
+    this.#refreshBridgeState()
+    this.log.info(`bridge listening on ${this.bridge.url} (companion questions/changes)`)
 
     this.acp = new AcpClient({ log: this.log, name: 'dsh-vscode-acp' })
     this.acp.onUpdate = (params) => this.#onUpdate(params)
@@ -148,7 +164,13 @@ export class Controller {
       }, 150)
     })
 
-    this.pm = new ProcessManager({ command: { ...this.resolved.command, args: [...this.resolved.command.args, '--profile', settings.profile] }, cwd: this.workspaceCwd, log: this.log })
+    this.pm = new ProcessManager({
+      command: { ...this.resolved.command, args: [...this.resolved.command.args, '--profile', settings.profile] },
+      cwd: this.workspaceCwd,
+      log: this.log,
+      // The companion plugin dials back on these; they never appear in the ACP stream or on disk.
+      env: childEnv({ [BRIDGE.ENV_URL]: this.bridge.url, [BRIDGE.ENV_TOKEN]: token }),
+    })
     this.pm.on('stream', ({ input, output, attempt }) => {
       this.#setRuntime({ state: attempt === 0 ? RUNTIME_STATE.STARTING : RUNTIME_STATE.RECONNECTING, attempt })
       this.acp.connect({ input, output })
@@ -241,6 +263,8 @@ export class Controller {
     await this.mcp?.close().catch(() => {})
     this.mcp = null
     this.acp?.close()
+    await this.bridge?.close().catch(() => {})
+    this.bridge = null
     this.diffReview?.dispose()
     this.diffReview = null
   }
@@ -257,6 +281,54 @@ export class Controller {
     this.#broadcastRuntime()
     if (this.pm) this.pm.reconnect()
     else await this.start()
+  }
+
+  // ───────────────────────── Companion bridge (Phase 4) ─────────────────────────
+
+  #tabForSession(sessionId) {
+    const entry = sessionId ? this.registry.bySession(sessionId) : null
+    return entry ? this.tabs.get(entry.tabId) : undefined
+  }
+
+  #onBridgeQuestion(msg) {
+    const tab = this.#tabForSession(msg.sessionId)
+    if (!tab) {
+      // Nobody owns this session here (e.g. a session opened elsewhere): answer with an empty batch
+      // so the agent is not left waiting, and let the runtime surface it as an unanswered question.
+      this.log.warn(`bridge: question ${msg.requestId} for unknown session ${String(msg.sessionId).slice(0, 8)} → empty answer`)
+      this.bridge.answer(msg.requestId, (msg.questions ?? []).map((q) => ({ id: q.id, selected: [] })))
+      return
+    }
+    this.tabs.set(tab.tabId, addQuestion(tab, msg))
+    this.registry.setInFlight(tab.tabId, true)
+    this.#broadcastTab(tab.tabId)
+  }
+
+  #onBridgeQuestionExpired(msg) {
+    const tab = this.#tabForSession(msg.sessionId)
+    if (!tab) return
+    this.tabs.set(tab.tabId, expireQuestion(tab, msg.requestId))
+    this.#broadcastTab(tab.tabId)
+  }
+
+  #onBridgeChanges(msg) {
+    const tab = this.#tabForSession(msg.sessionId)
+    if (!tab) return
+    this.tabs.set(tab.tabId, setChangedFiles(tab, msg))
+    this.#broadcastTab(tab.tabId)
+  }
+
+  /** Webview → companion: `answers` is `[{ id, selected: string[], custom? }]`, one per question. */
+  answerQuestion(tabId, requestId, answers) {
+    const tab = this.#tab(tabId)
+    const question = tab?.questions.find((q) => q.requestId === requestId && q.status === 'open')
+    if (!tab || !question) return false
+    const clean = (Array.isArray(answers) ? answers : []).map((a) => ({ id: String(a?.id ?? ''), selected: Array.isArray(a?.selected) ? a.selected.map(String) : [], ...(a?.custom ? { custom: String(a.custom) } : {}) }))
+    const sent = this.bridge?.answer(requestId, clean) ?? 0
+    if (!sent) this.#toast('warn', 'The runtime is not connected to the extension bridge; the answer was not delivered.')
+    this.tabs.set(tabId, resolveQuestion(tab, requestId, clean))
+    this.#broadcastTab(tabId)
+    return sent > 0
   }
 
   // ───────────────────────── IDE tools (Phase 2) ─────────────────────────
@@ -537,6 +609,7 @@ export class Controller {
       case FROM_WEBVIEW.SET_ACTIVE_TAB: this.setActiveTab(msg.tabId); break
       case FROM_WEBVIEW.SET_CONFIG: this.setConfig(msg.tabId, msg.configId, msg.value); break
       case FROM_WEBVIEW.OPEN_FILE: this.#openFile(msg.path, msg.line); break
+      case FROM_WEBVIEW.ANSWER_QUESTION: this.answerQuestion(msg.tabId, msg.requestId, msg.answers); break
       case FROM_WEBVIEW.REFRESH_SESSIONS: this.#refreshSessions(); break
       case 'bannerAction': this.#bannerAction(msg.id); break
       default: this.log.debug(`ignoring webview message type ${msg.type}`)
@@ -588,6 +661,11 @@ export class Controller {
   #toast(level, text) { this.#broadcast({ type: FROM_HOST.TOAST, level, text }); if (level === 'error') vscode.window.showErrorMessage(text) }
 
   #setRuntime(patch) { this.runtime = { ...this.runtime, ...patch }; this.#broadcastRuntime() }
+
+  #refreshBridgeState() {
+    const next = !this.bridge ? 'unavailable' : this.bridge.connected ? 'connected' : 'disconnected'
+    if (this.runtime.bridge !== next) this.#setRuntime({ bridge: next })
+  }
 
   #persist() { this.workspaceState.update(STATE_KEY, this.registry.serialize()).catch((e) => this.log.warn(`persist failed: ${e.message}`)) }
 }

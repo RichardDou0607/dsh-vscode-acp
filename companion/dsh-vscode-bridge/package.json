@@ -1,0 +1,22 @@
+{
+  "name": "dsh-vscode-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Companion plugin for DSH for VS Code: forwards the agent's user questions (user-questions/request) and workspace change summaries to the extension over a loopback WebSocket, and routes the user's answers back. Inert when the runtime was not launched by the extension.",
+  "license": "MIT",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["index.js", "cordis.patch.yml", "README.md"],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

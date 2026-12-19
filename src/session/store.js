@@ -3,7 +3,7 @@
  * recorded in spike/fixtures (rc.4) and produces the `tab` object the webview renders
  * (docs/webview-protocol.md). No I/O, no clocks, no randomness: same inputs → same output.
  */
-import { TAB_STATUS } from '../shared/protocol.js'
+import { TAB_STATUS, QUESTION_STATUS } from '../shared/protocol.js'
 
 export const DEFAULT_TITLE = 'New session'
 const TITLE_MAX = 48
@@ -16,6 +16,7 @@ export function createTab({ tabId, cwd, title = DEFAULT_TITLE }) {
     tabId, sessionId: null, title, cwd,
     status: TAB_STATUS.IDLE,
     items: [], permissions: [],
+    questions: [], changedFiles: [],
     usage: { used: 0, size: 0 },
     config: { options: [], model: '', effort: '' },
     error: null, notice: null, lastStopReason: null, inFlight: false,
@@ -156,13 +157,52 @@ export function resolvePermission(tab, requestId) {
   return patch(tab, { permissions, status: permissions.length ? TAB_STATUS.AWAITING_PERMISSION : (tab.inFlight ? TAB_STATUS.STREAMING : TAB_STATUS.IDLE) })
 }
 
+/** Companion forwarded a `user-questions/request` (PLAN Phase 4): expose it on the tab. */
+export function addQuestion(tab, { requestId, callId, questions, intent }) {
+  if (tab.questions.some((q) => q.requestId === requestId)) return tab
+  const question = { requestId, callId: callId ?? null, status: QUESTION_STATUS.OPEN, questions, intent: intent ?? null, answer: null }
+  return patch(tab, { questions: [...tab.questions, question], status: TAB_STATUS.AWAITING_PERMISSION })
+}
+
+export function resolveQuestion(tab, requestId, answer) {
+  let changed = false
+  const questions = tab.questions.map((q) => {
+    if (q.requestId !== requestId || q.status === QUESTION_STATUS.ANSWERED) return q
+    changed = true
+    return { ...q, status: QUESTION_STATUS.ANSWERED, answer }
+  })
+  if (!changed) return tab
+  const open = questions.some((q) => q.status === QUESTION_STATUS.OPEN)
+  return patch(tab, { questions, status: open ? TAB_STATUS.AWAITING_PERMISSION : (tab.permissions.length ? TAB_STATUS.AWAITING_PERMISSION : (tab.inFlight ? TAB_STATUS.STREAMING : TAB_STATUS.IDLE)) })
+}
+
+/** The runtime's timed wait ended before the user answered; the question stays answerable. */
+export function expireQuestion(tab, requestId) {
+  let changed = false
+  const questions = tab.questions.map((q) => {
+    if (q.requestId !== requestId || q.status !== QUESTION_STATUS.OPEN) return q
+    changed = true
+    return { ...q, status: QUESTION_STATUS.EXPIRED }
+  })
+  if (!changed) return tab
+  return patch(tab, { questions, status: tab.permissions.length ? TAB_STATUS.AWAITING_PERMISSION : (tab.inFlight ? TAB_STATUS.STREAMING : TAB_STATUS.IDLE) })
+}
+
+/** `workspace/changes` from the companion: keep the latest per-session summary (last wins). */
+export function setChangedFiles(tab, { seq, files }) {
+  return patch(tab, { changedFiles: files.map((f) => ({ path: f.path, display: f.display ?? f.path })) })
+}
+
+/** Questions still open when the turn ends can no longer be answered in this turn; keep them visible as expired. */
+const expireOpenQuestions = (questions) => questions.map((q) => (q.status === QUESTION_STATUS.OPEN ? { ...q, status: QUESTION_STATUS.EXPIRED } : q))
+
 /** Prompt settled normally (end_turn / cancelled / max_tokens / refusal). Cancelled is not an error (D-15). */
 export function endTurn(tab, stopReason) {
-  return patch(tab, { items: closePartials(tab.items), status: TAB_STATUS.IDLE, inFlight: false, lastStopReason: stopReason ?? 'end_turn' })
+  return patch(tab, { items: closePartials(tab.items), questions: expireOpenQuestions(tab.questions), status: TAB_STATUS.IDLE, inFlight: false, lastStopReason: stopReason ?? 'end_turn' })
 }
 
 export function failTurn(tab, message) {
-  return patch(tab, { items: closePartials(tab.items), status: TAB_STATUS.ERROR, inFlight: false, error: String(message), notice: null })
+  return patch(tab, { items: closePartials(tab.items), questions: expireOpenQuestions(tab.questions), status: TAB_STATUS.ERROR, inFlight: false, error: String(message), notice: null })
 }
 
 /** Host-side informational line ("Reconnected.", "Session resumed…"), cleared by the next user message. */
@@ -171,7 +211,7 @@ export function setNotice(tab, notice) {
 }
 
 export function setDisconnected(tab) {
-  return patch(tab, { status: TAB_STATUS.DISCONNECTED, inFlight: false, permissions: [], items: closePartials(tab.items) })
+  return patch(tab, { status: TAB_STATUS.DISCONNECTED, inFlight: false, permissions: [], questions: expireOpenQuestions(tab.questions), items: closePartials(tab.items) })
 }
 
 export function clearError(tab) {

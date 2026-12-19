@@ -14,6 +14,7 @@ export const FROM_WEBVIEW = Object.freeze({
   SET_CONFIG: 'setConfig',
   OPEN_FILE: 'openFile',
   REFRESH_SESSIONS: 'refreshSessions',
+  ANSWER_QUESTION: 'answerQuestion',
 })
 
 export const FROM_HOST = Object.freeze({
@@ -42,6 +43,28 @@ export const TAB_STATUS = Object.freeze({
   ERROR: 'error',
   DISCONNECTED: 'disconnected',
 })
+
+/** Companion ⇄ extension sidecar (WebSocket, extension is the server; see src/bridge/). */
+export const BRIDGE = Object.freeze({
+  PATH: '/bridge',
+  /** companion → extension */
+  HELLO: 'hello',
+  QUESTION: 'question',
+  QUESTION_EXPIRED: 'question-expired',
+  CHANGES: 'changes',
+  /** extension → companion */
+  WELCOME: 'welcome',
+  ANSWER: 'answer',
+  /** Environment the extension hands to the runtime so the companion can dial back. */
+  ENV_URL: 'DSH_VSCODE_BRIDGE_URL',
+  ENV_TOKEN: 'DSH_VSCODE_BRIDGE_TOKEN',
+})
+
+export const QUESTION_STATUS = Object.freeze({
+  OPEN: 'open',
+  ANSWERED: 'answered',
+  EXPIRED: 'expired', // timed wait ended; the question stays answerable ("continued") on the runtime
+ })
 
 export const BANNER_ACTION = Object.freeze({
   INSTALL: 'install',
