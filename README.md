@@ -45,7 +45,7 @@ npm run test:installed   # the packaged VSIX (unpacks *.vsix), real ~/.dsh, zh-C
 npm run package          # dsh-vscode-acp-<version>.vsix (local install only)
 ```
 
-Install the VSIX with `code --install-extension dsh-vscode-acp-0.6.1.vsix`, then open the **DSH**
+Install the VSIX with `code --install-extension dsh-vscode-acp-0.6.2.vsix`, then open the **DSH**
 view — it lives in the **Secondary Side Bar** on the right (top-right "DSH" icon). One compact
 header: the current session's title (click to switch or close open sessions), **+** for a new
 session and a **history** button listing every session across all folders; model / reasoning
@@ -56,7 +56,10 @@ control bar `➕ | model · effort pill | 📎 chips … ⚡ permissions ▾ | �
 brand-filled **send** button at the right edge (a **stop** square while the agent works; Enter sends,
 Shift+Enter is a newline, no hint line). **The bar never wraps**: a long model name is ellipsized, and
 attachment chips beyond what fits fold into a `+N` chip (with a count badge on ➕) that opens the list.
-The view has a minimum width (412 px); a narrower side bar scrolls sideways instead. `➕` attaches the
+The view is a **limit stop**: it never scrolls sideways and nothing ever paints outside the box. As the
+side bar gets narrower the bar compacts in tiers (pill 200 → 140 → 110 px, the permission chip drops its
+label and becomes a bolt-only control, the `+N` chip gives way to the ➕ badge) — the bar stays one line
+down to a 200 px view. `➕` attaches the
 **current file** (the file VS Code restored on startup is already there as a 📎 chip — × keeps it out of
 that session), **adds files** (multi-select from the workspace; small text files are inlined as
 `<ide_opened_file>` blocks, larger or binary ones travel by path; ≤ 20 per message) or **adds images**

@@ -77,11 +77,14 @@ editor), *add files…* and *add image…* (file picker; paste and drop work too
 `settings.imagePrompts` is false the image item stays visible but its caption says the runtime does not
 accept images.
 
-**The bar never wraps** (feedback, third round). The pill shrinks with ellipsized selects; the attachment
-viewport renders only the chips that fit (measured from a hidden row that always holds every chip) and
-folds the rest into a `+N` chip that opens the menu; ➕ carries a badge with the hidden count. The whole
-view has a minimum width (`--composer-min-width`, 412 px = the bar's controls at their natural width in
-one line); a narrower side bar scrolls the view sideways instead of re-wrapping anything.
+**The bar never wraps, and the view is a limit stop** (feedback, third round). The pill shrinks with
+ellipsized selects; the attachment viewport renders only the chips that fit (measured from a hidden row
+that always holds every chip) and folds the rest into a `+N` chip that opens the menu; ➕ carries a badge
+with the hidden count. The view never scrolls sideways and nothing paints outside the box: `body` is
+`overflow: hidden`, `.app` has no min-width, and the box (a `container-type: inline-size`) compacts in
+tiers — ≤ 380 px pill ≤ 140 / permission select ≤ 80; ≤ 300 px pill ≤ 110 / select ≤ 56; ≤ 240 px the
+permission chip is bolt-only (the select is an invisible full-chip hit target) — and the `+N` chip is
+dropped when it no longer fits (the badge carries the count). Verified down to a 200 px view.
 
 ## Shapes
 

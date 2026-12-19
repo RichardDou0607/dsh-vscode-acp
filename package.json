@@ -1,7 +1,7 @@
 {
   "name": "dsh-vscode-acp",
   "displayName": "DSH for VS Code (ACP)",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "private": true,
   "type": "module",
   "description": "Native VS Code chat extension that drives DeepSeek Harness through the official ACP profile (dsh --profile acp).",

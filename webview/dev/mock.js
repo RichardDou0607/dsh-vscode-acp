@@ -760,14 +760,15 @@
   // ---------------------------------------------------------------------------
   // Harness toolbar
   // ---------------------------------------------------------------------------
-  // Frame widths the "Width" button cycles: 320 is below the chat's --composer-min-width (the view
-  // then scrolls sideways instead of wrapping the bar), 416 is a side bar, 900 an editor tab.
-  const WIDTHS = [320, 416, 900]
-  let widthIndex = 1
+  // Frame widths the "Width" button cycles: 200 is the limit-stop state (controls compact to the bolt-only
+  // permission chip and the pill nearly vanishes — nothing scrolls sideways, nothing wraps), 320 is a
+  // narrow side bar, 416 a side bar, 900 an editor tab.
+  const WIDTHS = [200, 320, 416, 900]
+  let widthIndex = 2
   // `dev.html?width=900` starts at a given width (audits and screenshots do not click the toolbar).
   const wantedWidth = Number(new URLSearchParams(location.search).get('width'))
   if (WIDTHS.includes(wantedWidth)) widthIndex = WIDTHS.indexOf(wantedWidth)
-  if (widthIndex !== 1) {
+  if (widthIndex !== 2) {
     frame.style.width = `${WIDTHS[widthIndex]}px`
     frame.classList.toggle('wide', WIDTHS[widthIndex] >= 900)
     $('btn-width').textContent = `Width: ${WIDTHS[widthIndex]}px`

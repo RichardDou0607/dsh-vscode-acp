@@ -72,7 +72,10 @@ export default function Composer({
   const measureRow = useRef(null)
   /** How many attachment chips fit on the bar (clamped before paint from the hidden measuring row). */
   const [visibleChips, setVisibleChips] = useState(0)
+  /** Whether the "+N" chip itself fits once the visible chips are placed (else the ➕ badge alone carries the count). */
+  const [plusFits, setPlusFits] = useState(false)
   const visibleRef = useRef(0)
+  const plusRef = useRef(false)
   const chipWidths = useRef(new Map())
 
   const pickers = resolvePickers(tab, settings, optimistic)
@@ -301,12 +304,13 @@ export default function Composer({
     const row = measureRow.current
     const el = viewport.current
     if (!row || !el) return
-    const apply = (count, defer) => {
-      if (count === visibleRef.current) return
+    const apply = (count, withPlus, defer) => {
+      if (count === visibleRef.current && withPlus === plusRef.current) return
       visibleRef.current = count
+      plusRef.current = withPlus
       // Observer deliveries defer a frame so the re-render never lands inside them ("RO loop").
-      if (defer) requestAnimationFrame(() => setVisibleChips(count))
-      else setVisibleChips(count)
+      if (defer) requestAnimationFrame(() => { setVisibleChips(count); setPlusFits(withPlus) })
+      else { setVisibleChips(count); setPlusFits(withPlus) }
     }
     const compute = (defer) => {
       for (const child of row.children) {
@@ -330,8 +334,11 @@ export default function Composer({
           used -= chipWidths.current.get(attachments[count - 1].key) + (count > 1 ? CHIP_GAP : 0)
           count--
         }
+        // At count 0 the "+N" chip may still not fit (the box is at its limit stop): drop it, keep the badge.
+        apply(count, used + (count ? CHIP_GAP : 0) + plus <= available + 0.5, defer)
+        return
       }
-      apply(count, defer)
+      apply(count, false, defer)
     }
     compute(false) // the measuring row is complete → clamp before paint
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => compute(true))
@@ -339,6 +346,8 @@ export default function Composer({
     return () => observer?.disconnect()
   }, [attachmentKeys, attachments.length])
   const shown = attachments.slice(0, visibleChips)
+  const showPlus = hiddenCount > 0 && plusFits
+  const showDivider = attachments.length > 0 && (shown.length > 0 || showPlus)
   /** One attachment chip; used by the visible viewport and by the hidden measuring row alike. */
   const renderChip = (a) => (
     <span
@@ -491,11 +500,11 @@ export default function Composer({
                 {pickers.effort && <Picker hideLabel option={pickers.effort.option} list={pickers.effort.list} value={pickers.effort.value} state={pickers.effort.state} onPick={(v) => pick('reasoning_effort', v)} openNonce={pickerRequest?.configId === 'reasoning_effort' ? pickerRequest.nonce : 0} />}
               </span>
             ) : null}
-            {attachments.length > 0 && <span class="bar-divider" aria-hidden="true" />}
+            {showDivider && <span class="bar-divider" aria-hidden="true" />}
             {attachments.length > 0 && (
               <div class="chips-viewport" ref={viewport} data-visible={shown.length} data-hidden={hiddenCount}>
                 {shown.map(renderChip)}
-                {hiddenCount > 0 && (
+                {showPlus && (
                   <button class="chip chip-attach chip-plus" data-chip-key="__plus" data-action="attach-menu" title={t('attach.moreTip', { n: hiddenCount })} onClick={() => setMenuOpen(true)}>
                     +{hiddenCount}
                   </button>

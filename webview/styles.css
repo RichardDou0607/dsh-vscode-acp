@@ -118,15 +118,6 @@ html:not([data-dsh-theme]) body[data-vscode-theme-kind="dark"] {
 
 /* ---------- base ---------- */
 
-:root {
-  /**
-   * Narrowest the chat is drawn at: the composer bar (➕ · model pill · ⚡ permissions · ↑) fits on
-   * one line with a readable pill. Below it the whole view scrolls horizontally instead of wrapping
-   * the bar (feedback: long model names and many attachments must never wrap). Chips collapse into "+N".
-   */
-  --composer-min-width: 412px;
-}
-
 html {
   height: 100%;
 }
@@ -137,8 +128,7 @@ body {
   padding: 0;
   display: flex;
   flex-direction: column;
-  overflow-x: auto; /* narrower than --composer-min-width → scroll sideways, never re-wrap the bar */
-  overflow-y: hidden;
+  overflow: hidden; /* a "limit stop": the view never scrolls sideways; the composer compacts instead */
   background: var(--dsw-bg-base);
   color: var(--dsw-label-primary);
   font-family: var(--vscode-font-family);
@@ -165,7 +155,7 @@ body {
   position: relative; /* anchor for the session modal */
   flex: 1 1 auto;
   min-height: 0;
-  min-width: var(--composer-min-width);
+  min-width: 0;
   display: flex;
   flex-direction: column;
 }
@@ -1102,7 +1092,7 @@ a:hover {
 
 .usage {
   flex: 1 1 160px;
-  min-width: 160px; /* bar + text never shrink below this; the toolbar wraps instead */
+  min-width: min(160px, 100%); /* bar + text never shrink below this; the toolbar wraps instead */
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1227,6 +1217,7 @@ a:hover {
 
 /* permission chip (Claude Code's "⚡ Auto" slot): bolt + caret-less native select; `auto` tints with the warning colour */
 .perm-chip {
+  position: relative; /* narrowest tier: the select overlays the whole chip, the bolt stays visible */
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1279,6 +1270,7 @@ a:hover {
 
 .composer-box {
   position: relative; /* anchor for the ➕ menu and the slash menu, both floating above the box */
+  container-type: inline-size; /* the compaction tiers below key off the box's own width */
   min-width: 0;
   border: 1px solid var(--dsw-border-l2);
   border-radius: var(--dsw-radius-xl);
@@ -1491,7 +1483,7 @@ a:hover {
   flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
-  flex: 1 0 48px; /* keeps room for the "+N" chip; the pill shrinks first */
+  flex: 1 1 0; /* may vanish entirely: the "+N" chip is then dropped and the ➕ badge carries the count */
   min-width: 0;
   overflow: hidden;
 }
@@ -1632,8 +1624,8 @@ a:hover {
 
 .attach-menu {
   right: auto;
-  min-width: 220px;
-  max-width: min(320px, 80vw);
+  min-width: min(220px, 100%);
+  max-width: min(320px, 100%);
   padding: 4px;
   border: 1px solid var(--dsw-card-border);
   border-radius: var(--dsw-radius-md);
@@ -1743,6 +1735,50 @@ a:hover {
 .attach-item[data-available='false'] .attach-item-about {
   color: var(--dsw-state-warn);
   white-space: normal;
+}
+
+/* ---------- the limit stop: compaction tiers keyed off the box width (never scroll, never wrap) ---------- */
+
+@container (max-width: 380px) {
+  .model-pill {
+    max-width: 140px;
+  }
+
+  .perm-chip select {
+    max-width: 80px;
+  }
+}
+
+@container (max-width: 300px) {
+  .model-pill {
+    max-width: 110px;
+  }
+
+  .perm-chip {
+    padding: 0 6px;
+  }
+
+  .perm-chip select {
+    max-width: 56px;
+  }
+}
+
+/* bolt-only permission control: the native select becomes an invisible full-chip hit target */
+@container (max-width: 240px) {
+  .perm-chip {
+    padding: 0 8px;
+  }
+
+  .perm-chip select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
 }
 
 .slash-item {
