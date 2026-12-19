@@ -1,7 +1,7 @@
 {
   "name": "dsh-vscode-acp",
   "displayName": "DSH for VS Code (ACP)",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "Native VS Code chat extension that drives DeepSeek Harness through the official ACP profile (dsh --profile acp).",
@@ -20,7 +20,7 @@
     "AI"
   ],
   "engines": {
-    "vscode": "^1.94.0",
+    "vscode": "^1.101.0",
     "node": ">=20"
   },
   "main": "./dist/extension.js",
@@ -32,36 +32,24 @@
   ],
   "contributes": {
     "viewsContainers": {
-      "activitybar": [
+      "secondarySidebar": [
         {
-          "id": "dsh-acp",
+          "id": "dsh-chat",
           "title": "DSH",
           "icon": "media/icon.svg"
         }
       ]
     },
     "views": {
-      "dsh-acp": [
-        {
-          "id": "dshAcp.sessions",
-          "name": "Sessions",
-          "type": "tree",
-          "icon": "media/icon.svg"
-        },
+      "dsh-chat": [
         {
           "id": "dshAcp.chat",
-          "name": "Chat",
+          "name": "DSH",
           "type": "webview",
           "icon": "media/icon.svg"
         }
       ]
     },
-    "viewsWelcome": [
-      {
-        "view": "dshAcp.sessions",
-        "contents": "No DSH sessions yet.\n[New Session](command:dshAcp.newSession)"
-      }
-    ],
     "commands": [
       {
         "command": "dshAcp.openChat",
@@ -122,57 +110,33 @@
       "view/title": [
         {
           "command": "dshAcp.newSession",
-          "when": "view == dshAcp.sessions",
+          "when": "view == dshAcp.chat",
           "group": "navigation@1"
         },
         {
           "command": "dshAcp.resumeSession",
-          "when": "view == dshAcp.sessions",
+          "when": "view == dshAcp.chat",
           "group": "navigation@2"
         },
         {
-          "command": "dshAcp.showLogs",
-          "when": "view == dshAcp.sessions",
-          "group": "navigation@3"
-        },
-        {
           "command": "dshAcp.reviewChanges",
-          "when": "view == dshAcp.sessions",
-          "group": "navigation@4"
+          "when": "view == dshAcp.chat",
+          "group": "navigation@3"
         },
         {
           "command": "dshAcp.stop",
           "when": "view == dshAcp.chat",
-          "group": "navigation@1"
+          "group": "navigation@4"
         },
         {
-          "command": "dshAcp.newSession",
+          "command": "dshAcp.showLogs",
           "when": "view == dshAcp.chat",
-          "group": "navigation@2"
+          "group": "navigation@5"
         },
         {
           "command": "dshAcp.reconnect",
           "when": "view == dshAcp.chat",
-          "group": "navigation@3"
-        }
-      ],
-      "editor/title": [
-        {
-          "command": "dshAcp.diff.accept",
-          "when": "resourceScheme == dsh-diff",
-          "group": "navigation@1"
-        },
-        {
-          "command": "dshAcp.diff.reject",
-          "when": "resourceScheme == dsh-diff",
-          "group": "navigation@2"
-        }
-      ],
-      "view/item/context": [
-        {
-          "command": "dshAcp.closeSession",
-          "when": "view == dshAcp.sessions && viewItem == dshSession",
-          "group": "inline"
+          "group": "navigation@6"
         }
       ]
     },
@@ -269,7 +233,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/vscode": "^1.94.0",
+    "@types/vscode": "^1.101.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "preact": "^11.3.0"

@@ -11,7 +11,7 @@ import * as vscode from 'vscode'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
-import { isAbsolute, relative, sep } from 'node:path'
+import { basename, isAbsolute, relative, sep } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { promisify } from 'node:util'
 import { resolveRuntime, DEFAULT_PIN, compareVersions, parseVersion } from './runtime/resolver.js'
@@ -34,6 +34,8 @@ import { childEnv } from './runtime/env.js'
 
 const STATE_KEY = 'dshAcp.registry'
 const TITLES_KEY = 'dshAcp.sessionTitles'
+/** Global (cross-workspace) index of every session the extension created or resumed: {sessionId → {cwd, title, updatedAt}}. */
+const INDEX_KEY = 'dshAcp.sessionIndex'
 const TOKEN_KEY = 'dshAcp.ideMcpToken'
 const ACCEPTED_KEY = 'dshAcp.acceptedChanges'
 const DOCS_URL = 'https://github.com/deepseek-ai/deepseek-harness'
@@ -54,6 +56,9 @@ export class Controller {
     this.bridges = new Set()
     this.policy = new PermissionPolicy({ mode: PERMISSION_MODE.ASK })
     this.titles = new Map(Object.entries(globalState.get(TITLES_KEY) ?? {}))
+    this.index = new Map(Object.entries(globalState.get(INDEX_KEY) ?? {}))
+    /** Sessions being created eagerly, by tabId (see #ensureSession). */
+    this.creating = new Map()
     this.pm = null
     this.acp = null
     this.mcp = null
@@ -249,6 +254,7 @@ export class Controller {
         await this.acp.resumeSession({ sessionId: tab.sessionId, cwd: tab.cwd || this.workspaceCwd, mcpServers: this.#ideMcpServers() })
         const wasInFlight = this.registry.tabs.get(tabId)?.inFlight
         this.registry.setInFlight(tabId, false)
+        this.#rememberSession(tab.sessionId, { cwd: tab.cwd, title: tab.title })
         const notice = wasInFlight
           ? this.t('tab.interrupted')
           : (tab.items.length ? this.t('tab.reconnected') : this.t('tab.resumedNotice'))
@@ -443,22 +449,69 @@ export class Controller {
     this.tabs.set(tabId, createTab({ tabId, cwd: this.workspaceCwd, title: this.t('tab.newSession') }))
     this.#persist(); this.#broadcastSnapshot()
     this.events.emit('didChangeTabs')
+    // Create the runtime session right away so model / reasoning pickers have options before the
+    // first message (feedback #1). Failures surface on the tab; the next prompt retries.
+    void this.#ensureSession(tabId)
     return tabId
   }
 
-  /** Open a tab for a server-side session (resume on demand when the runtime is ready). */
+  /** Create the runtime session for a tab that has none yet (idempotent, concurrent-safe). */
+  async #ensureSession(tabId) {
+    const tab = this.tabs.get(tabId)
+    if (!tab) return null
+    if (tab.sessionId) return tab
+    if (this.runtime.state !== RUNTIME_STATE.READY || !this.acp?.connected) return tab
+    const inflight = this.creating.get(tabId)
+    if (inflight) return inflight
+    const pending = (async () => {
+      try {
+        const created = await this.acp.newSession({ cwd: tab.cwd, mcpServers: this.#ideMcpServers() })
+        const latest = this.tabs.get(tabId)
+        if (!latest || latest.sessionId) return latest ?? null
+        const next = setSession(latest, created)
+        this.tabs.set(tabId, next)
+        this.registry.bind(tabId, created.sessionId)
+        this.#rememberSession(created.sessionId, { cwd: tab.cwd, title: next.title })
+        this.#persist(); this.#broadcastTab(tabId); this.#refreshSessions()
+        return next
+      } catch (error) {
+        const e = classifyError(error)
+        this.log.warn(`session/new failed for tab ${tabId.slice(0, 8)}: ${e.kind} ${e.message}`)
+        const latest = this.tabs.get(tabId)
+        if (latest && !latest.sessionId) this.tabs.set(tabId, { ...latest, status: TAB_STATUS.ERROR, error: userMessage(e, this.t) })
+        this.#broadcastTab(tabId)
+        return latest ?? null
+      } finally {
+        this.creating.delete(tabId)
+      }
+    })()
+    this.creating.set(tabId, pending)
+    return pending
+  }
+
+  /** Record a session in the cross-workspace index so it stays discoverable from any folder (feedback #2). */
+  #rememberSession(sessionId, { cwd, title } = {}) {
+    if (!sessionId) return
+    const prev = this.index.get(sessionId) ?? {}
+    this.index.set(sessionId, { cwd: cwd ?? prev.cwd ?? this.workspaceCwd, title: title ?? prev.title ?? this.t('tab.resumed'), updatedAt: Date.now() })
+    this.globalState.update(INDEX_KEY, Object.fromEntries(this.index)).catch((e) => this.log.warn(`persist session index failed: ${e.message}`))
+  }
+
+  /** Open a tab for a server-side session (resume on demand when the runtime is ready). The session's own cwd wins. */
   async resumeSession(sessionId, { cwd, title } = {}) {
     const existing = this.registry.bySession(sessionId)
     if (existing) { this.registry.setActive(existing.tabId); this.#broadcastSnapshot(); return existing.tabId }
     const tabId = randomUUID()
-    const resumedTitle = title || this.titles.get(sessionId) || this.t('tab.resumed')
-    this.registry.open({ tabId, cwd: cwd || this.workspaceCwd, title: resumedTitle })
+    const sessionCwd = cwd || this.index.get(sessionId)?.cwd || this.workspaceCwd
+    const resumedTitle = title || this.titles.get(sessionId) || this.index.get(sessionId)?.title || this.t('tab.resumed')
+    this.registry.open({ tabId, cwd: sessionCwd, title: resumedTitle })
     this.registry.bind(tabId, sessionId)
-    const tab = { ...createTab({ tabId, cwd: cwd || this.workspaceCwd, title: resumedTitle }), sessionId, notice: this.t('tab.resuming') }
+    this.#rememberSession(sessionId, { cwd: sessionCwd, title: resumedTitle })
+    const tab = { ...createTab({ tabId, cwd: sessionCwd, title: resumedTitle }), sessionId, notice: this.t('tab.resuming') }
     this.tabs.set(tabId, tab)
     if (this.runtime.state === RUNTIME_STATE.READY && this.acp?.features?.session.resume) {
       try {
-        await this.acp.resumeSession({ sessionId, cwd: tab.cwd, mcpServers: this.#ideMcpServers() })
+        await this.acp.resumeSession({ sessionId, cwd: sessionCwd, mcpServers: this.#ideMcpServers() })
         this.tabs.set(tabId, { ...tab, status: TAB_STATUS.IDLE, notice: this.t('tab.resumedNotice') })
       } catch (error) {
         this.tabs.set(tabId, failTurn({ ...tab, inFlight: false }, userMessage(classifyError(error), this.t)))
@@ -506,15 +559,12 @@ export class Controller {
     if (this.runtime.state !== RUNTIME_STATE.READY || !this.acp?.connected) { this.#toast('warn', this.t('toast.runtimeNotConnected')); return }
     if (tab.inFlight) { this.#toast('warn', this.t('toast.turnRunning')); return }
     try {
-      let current = tab
-      if (!current.sessionId) {
-        const created = await this.acp.newSession({ cwd: current.cwd, mcpServers: this.#ideMcpServers() })
-        current = setSession(current, created)
-        this.registry.bind(tabId, created.sessionId)
-      }
+      const ensured = await this.#ensureSession(tabId)
+      let current = ensured ?? tab
+      if (!current.sessionId) { this.#toast('warn', this.t('toast.runtimeNotConnected')); return }
       const fullText = buildPromptText(text, this.editorContext())
       current = setUserMessage(current, text)
-      if (current.title !== tab.title) { this.titles.set(current.sessionId, current.title); this.registry.setTitle(tabId, current.title); await this.globalState.update(TITLES_KEY, Object.fromEntries(this.titles)) }
+      if (current.title !== tab.title) { this.titles.set(current.sessionId, current.title); this.registry.setTitle(tabId, current.title); await this.globalState.update(TITLES_KEY, Object.fromEntries(this.titles)); this.#rememberSession(current.sessionId, { title: current.title }) }
       this.registry.setInFlight(tabId, true)
       this.tabs.set(tabId, current)
       this.#persist(); this.#broadcastTab(tabId); this.#refreshSessions()
@@ -583,13 +633,18 @@ export class Controller {
 
   // ───────────────────────── sessions list ─────────────────────────
 
+  /** Session list for the history picker: open tabs ∪ global index (every folder) ∪ the runtime's list for this cwd. */
   async #refreshSessions() {
-    if (!this.acp?.features?.session.list) return
-    let listed = []
-    try { listed = await this.acp.listSessions({ cwd: this.workspaceCwd }) } catch (error) { this.log.debug(`session/list failed: ${classifyError(error).message}`); return }
     const sessions = []
-    for (const t of this.registry.list()) if (t.sessionId) sessions.push({ sessionId: t.sessionId, cwd: t.cwd, title: t.title, open: true })
-    for (const s of listed) if (!sessions.some((x) => x.sessionId === s.sessionId)) sessions.push({ sessionId: s.sessionId, cwd: s.cwd, title: this.titles.get(s.sessionId) ?? `${s.sessionId.slice(0, 8)}…`, open: false })
+    const push = (entry) => { if (!sessions.some((x) => x.sessionId === entry.sessionId)) sessions.push(entry) }
+    for (const t of this.registry.list()) if (t.sessionId) push({ sessionId: t.sessionId, cwd: t.cwd, folder: basename(t.cwd || this.workspaceCwd), title: t.title, open: true, updatedAt: this.index.get(t.sessionId)?.updatedAt ?? null })
+    for (const [sessionId, meta] of this.index) push({ sessionId, cwd: meta.cwd, folder: basename(meta.cwd || this.workspaceCwd), title: meta.title || `${sessionId.slice(0, 8)}…`, open: false, updatedAt: meta.updatedAt ?? null })
+    if (this.acp?.features?.session.list) {
+      try {
+        for (const s of await this.acp.listSessions({ cwd: this.workspaceCwd })) push({ sessionId: s.sessionId, cwd: s.cwd || this.workspaceCwd, folder: basename(s.cwd || this.workspaceCwd), title: this.titles.get(s.sessionId) ?? `${s.sessionId.slice(0, 8)}…`, open: false, updatedAt: null })
+      } catch (error) { this.log.debug(`session/list failed: ${classifyError(error).message}`) }
+    }
+    sessions.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
     this.sessions = sessions
     this.#broadcast({ type: FROM_HOST.SESSIONS, sessions })
     this._onDidChangeSessions.fire(undefined)

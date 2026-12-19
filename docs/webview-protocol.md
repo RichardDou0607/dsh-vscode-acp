@@ -48,6 +48,13 @@ Messages are **state, not deltas**: the UI renders `tab` objects as given and
 keeps only UI-local state (input draft, collapsed thoughts, open tool cards) keyed
 by item ids so a `patch` does not reset them.
 
+## Layout contract (feedback 2026-12-19)
+
+The view is a single chat surface (no session tree above it). A slim **header** sits at the top:
+open-session tabs on the left, and on the right a **new session** (+) and a **history** (clock)
+button that opens the session picker fed by `sessions` (grouped by `folder`, most recent first).
+The composer no longer carries a "resume" button.
+
 ## Shapes
 
 ```js
@@ -122,10 +129,15 @@ remember variant instead of the plain action label (no extra wire field).
 
 runtime.bridge = 'unavailable' | 'disconnected' | 'connected'   // companion plugin reachability (questions/changes)
 
+// Visual language: DSH desktop tokens (docs/dsh-theme-tokens.json), light + dark; the webview maps
+// body[data-vscode-theme-kind] to the matching token set. Brand font Montserrat ships in webview/fonts (OFL).
+
 configOption = { id: 'model' | 'reasoning_effort', name, currentValue,
                  options: [{ value, name, description?, group?, groupName? }] }  // groups flattened
 
-sessions = [{ sessionId, cwd, title, open: boolean }]   // open = already in a tab
+sessions = [{ sessionId, cwd, folder, title, open: boolean, updatedAt: number | null }]
+// Global history (every workspace folder the extension has seen): open = already a tab (switch to it
+// with setActiveTab), otherwise resumeSession(sessionId). `folder` = basename(cwd) for grouping.
 
 settings = { locale: string, permissionMode: 'ask' | 'allowSameKind' | 'auto', attachOpenFile: boolean, attachSelection: boolean }
 // locale: VS Code display language (BCP-47); the UI treats zh* as Chinese, anything else as English.
