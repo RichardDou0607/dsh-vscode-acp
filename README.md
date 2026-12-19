@@ -48,7 +48,10 @@ Install the VSIX with `code --install-extension dsh-vscode-acp-0.4.0.vsix`, then
 view — it lives in the **Secondary Side Bar** on the right (top-right "DSH" icon). One compact
 header: the current session's title (click to switch or close open sessions), **+** for a new
 session and a **history** button listing every session across all folders; model / reasoning
-pickers are usable the moment a session is created. For development press F5 ("Run Extension").
+pickers are usable the moment a session is created. The same **DSH icon also sits in the editor
+title bar, top right** (where Claude Code puts its button) — it shows even when the Secondary Side
+Bar is hidden and opens it; hide it with `dshAcp.hideTitleBarButton`. For development press F5
+("Run Extension").
 
 Deep link: `vscode://richarddou.dsh-vscode-acp/open?prompt=<urlencoded>&session=<id>` opens a
 new (or the given) session and sends the prompt.
