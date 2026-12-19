@@ -16,6 +16,7 @@ export const FROM_WEBVIEW = Object.freeze({
   REFRESH_SESSIONS: 'refreshSessions',
   ANSWER_QUESTION: 'answerQuestion',
   SET_THEME: 'setTheme',
+  SET_ATTACH_ACTIVE_FILE: 'setAttachActiveFile',
 })
 
 /** `dshAcp.theme`: follow VS Code's theme kind or force one of the two DSH token sets. */
@@ -33,6 +34,7 @@ export const FROM_HOST = Object.freeze({
   CLOSED: 'closed',
   ACTIVE_TAB: 'activeTab',
   TOAST: 'toast',
+  ACTIVE_FILE: 'activeFile',
 })
 
 export const RUNTIME_STATE = Object.freeze({

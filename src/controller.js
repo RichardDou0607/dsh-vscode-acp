@@ -18,7 +18,7 @@ import { resolveRuntime, DEFAULT_PIN, compareVersions, parseVersion } from './ru
 import { ProcessManager } from './runtime/process.js'
 import { AcpClient } from './acp/client.js'
 import { classifyError, userMessage, ERROR_KIND } from './acp/errors.js'
-import { createTab, setUserMessage, applyUpdate, addPermission, resolvePermission, endTurn, failTurn, setDisconnected, setSession, setConfig, toolTitleOf, addQuestion, resolveQuestion, expireQuestion, setChangedFiles } from './session/store.js'
+import { createTab, setUserMessage, applyUpdate, addPermission, resolvePermission, endTurn, failTurn, setDisconnected, setSession, setConfig, toolTitleOf, addQuestion, resolveQuestion, expireQuestion, setChangedFiles, setPendingConfig, clearPendingConfig, setAttachActiveFile } from './session/store.js'
 import { buildPromptText } from './session/attach.js'
 import { PermissionPolicy } from './session/permission.js'
 import { SessionRegistry } from './session/registry.js'
@@ -36,6 +36,9 @@ const STATE_KEY = 'dshAcp.registry'
 const TITLES_KEY = 'dshAcp.sessionTitles'
 /** Global (cross-workspace) index of every session the extension created or resumed: {sessionId → {cwd, title, updatedAt}}. */
 const INDEX_KEY = 'dshAcp.sessionIndex'
+/** Last model / effort list seen per runtime version — shown instantly while a session is being created. */
+const CONFIG_CACHE_KEY = 'dshAcp.configCache'
+const SESSION_CONNECTING_NOTICE_MS = 3_000
 const TOKEN_KEY = 'dshAcp.ideMcpToken'
 const ACCEPTED_KEY = 'dshAcp.acceptedChanges'
 const DOCS_URL = 'https://github.com/deepseek-ai/deepseek-harness'
@@ -57,6 +60,10 @@ export class Controller {
     this.policy = new PermissionPolicy({ mode: PERMISSION_MODE.ASK })
     this.titles = new Map(Object.entries(globalState.get(TITLES_KEY) ?? {}))
     this.index = new Map(Object.entries(globalState.get(INDEX_KEY) ?? {}))
+    /** runtime version → flattened configOptions (recent last). */
+    this.configCache = new Map(Object.entries(globalState.get(CONFIG_CACHE_KEY) ?? {}))
+    /** Active editor file for attachments: { path, line, hasSelection, lines, bytes } | null. */
+    this.activeFile = null
     /** Sessions being created eagerly, by tabId (see #ensureSession). */
     this.creating = new Map()
     this.pm = null
@@ -79,6 +86,10 @@ export class Controller {
     this._onDidChangeAccepted = new vscode.EventEmitter()
     this.onDidChangeAccepted = this._onDidChangeAccepted.event
     this.settings = () => this.#readSettings()
+    this.activeFileSubs = [
+      vscode.window.onDidChangeActiveTextEditor(() => this.#pushActiveFile()),
+      vscode.window.onDidChangeTextEditorSelection((e) => { if (e.textEditor === vscode.window.activeTextEditor) this.#pushActiveFile() }),
+    ]
     this.configSub = vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('dshAcp.traceProtocol')) this.log.setTracing(this.settings().traceProtocol)
       if (e.affectsConfiguration('dshAcp.theme')) this.#broadcastSnapshot()
@@ -108,6 +119,8 @@ export class Controller {
       traceProtocol: c.get('traceProtocol') ?? false,
       uiLanguage: c.get('uiLanguage') ?? 'auto',
       theme: c.get('theme') ?? THEME.AUTO,
+      attachFileContent: c.get('attachFileContent') ?? true,
+      attachFileContentMaxLines: c.get('attachFileContentMaxLines') ?? 400,
       attachOpenFile: c.get('attachOpenFile') ?? true,
       attachSelection: c.get('attachSelection') ?? true,
     }
@@ -133,8 +146,12 @@ export class Controller {
 
     this.registry.restore(this.workspaceState.get(STATE_KEY))
     for (const entry of this.registry.list()) {
+      const prev = this.tabs.get(entry.tabId)
       const tab = createTab({ tabId: entry.tabId, cwd: entry.cwd || this.workspaceCwd, title: entry.title })
-      this.tabs.set(entry.tabId, entry.sessionId ? { ...tab, sessionId: entry.sessionId, status: TAB_STATUS.DISCONNECTED } : tab)
+      // In-memory-only choices survive a (re)start: a model/effort queued before the session existed and
+      // the per-tab "attach current file" switch are not part of the persisted registry.
+      const keep = { ...(prev?.pendingConfig && Object.keys(prev.pendingConfig).length ? { pendingConfig: prev.pendingConfig } : {}), ...(prev && prev.attachActiveFile === false ? { attachActiveFile: false } : {}) }
+      this.tabs.set(entry.tabId, entry.sessionId ? { ...tab, ...keep, sessionId: entry.sessionId, status: TAB_STATUS.DISCONNECTED } : { ...tab, ...keep })
     }
 
     this.#setRuntime({ state: RUNTIME_STATE.STARTING })
@@ -227,6 +244,9 @@ export class Controller {
       await this.#refreshSessions()
       this.#setRuntime({ state: RUNTIME_STATE.READY })
       this.#broadcastSnapshot()
+      // Tabs opened (or restored without a session) while the runtime was starting get their session now —
+      // this is what makes the model / effort pickers load instead of staying empty.
+      for (const [id, t] of this.tabs) if (!t.sessionId && !this.creating.has(id)) void this.#ensureSession(id)
     } catch (error) {
       const e = classifyError(error)
       this.log.error(`initialize failed: ${e.kind} ${e.message}`)
@@ -289,6 +309,7 @@ export class Controller {
   async dispose() {
     await this.stop()
     this.configSub?.dispose()
+    for (const d of this.activeFileSubs ?? []) d.dispose()
   }
 
   async reconnect() {
@@ -466,29 +487,85 @@ export class Controller {
     const inflight = this.creating.get(tabId)
     if (inflight) return inflight
     const pending = (async () => {
+      // Tell the user what is happening when the runtime is slow to answer (model catalog fetch, MCP mount).
+      const noticeTimer = setTimeout(() => {
+        const l = this.tabs.get(tabId)
+        if (l && !l.sessionId) { this.tabs.set(tabId, { ...l, notice: this.t('session.connecting') }); this.#broadcastTab(tabId) }
+      }, SESSION_CONNECTING_NOTICE_MS)
+      noticeTimer.unref?.()
       try {
         const created = await this.acp.newSession({ cwd: tab.cwd, mcpServers: this.#ideMcpServers() })
         const latest = this.tabs.get(tabId)
         if (!latest || latest.sessionId) return latest ?? null
-        const next = setSession(latest, created)
+        const next = setSession({ ...latest, notice: null, status: TAB_STATUS.IDLE, error: null }, created)
         this.tabs.set(tabId, next)
         this.registry.bind(tabId, created.sessionId)
         this.#rememberSession(created.sessionId, { cwd: tab.cwd, title: next.title })
+        this.#cacheConfig(created.configOptions)
         this.#persist(); this.#broadcastTab(tabId); this.#refreshSessions()
-        return next
+        // Model / effort picked while the session was still being created are applied now. The runtime
+        // may ignore set_config_option sent right after session/new (observed: echoes the old value), so
+        // verify the echoed currentValue and retry with backoff instead of trusting the first call.
+        const queued = Object.entries(next.pendingConfig ?? {})
+        for (const [configId, value] of queued) void this.#applyConfigWithRetry(tabId, configId, value)
+        return this.tabs.get(tabId) ?? next
       } catch (error) {
         const e = classifyError(error)
         this.log.warn(`session/new failed for tab ${tabId.slice(0, 8)}: ${e.kind} ${e.message}`)
         const latest = this.tabs.get(tabId)
-        if (latest && !latest.sessionId) this.tabs.set(tabId, { ...latest, status: TAB_STATUS.ERROR, error: userMessage(e, this.t) })
+        if (latest && !latest.sessionId) this.tabs.set(tabId, { ...latest, status: TAB_STATUS.ERROR, error: userMessage(e, this.t), notice: null })
         this.#broadcastTab(tabId)
         return latest ?? null
       } finally {
+        clearTimeout(noticeTimer)
         this.creating.delete(tabId)
       }
     })()
     this.creating.set(tabId, pending)
     return pending
+  }
+
+  #cacheConfig(configOptions) {
+    if (!Array.isArray(configOptions) || !configOptions.length) return
+    const version = this.resolved?.version ?? 'unknown'
+    this.configCache.set(version, configOptions)
+    // Keep only the two most recent runtimes' lists.
+    const entries = [...this.configCache.entries()].slice(-2)
+    this.configCache = new Map(entries)
+    this.globalState.update(CONFIG_CACHE_KEY, Object.fromEntries(entries)).catch((e) => this.log.warn(`persist config cache failed: ${e.message}`))
+  }
+
+  /** setConfigOption with verification: retry (backoff) until the runtime echoes the requested value. */
+  async #applyConfigWithRetry(tabId, configId, value, { attempts = 13, baseDelayMs = 250 } = {}) {
+    const started = Date.now()
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      const tab = this.#tab(tabId)
+      if (!tab?.sessionId) return false
+      try {
+        const options = await this.acp.setConfigOption({ sessionId: tab.sessionId, configId, value })
+        const fresh = this.#tab(tabId) ?? tab
+        const nextTab = options ? setConfig(fresh, options) : fresh
+        this.tabs.set(tabId, nextTab)
+        this.#broadcastTab(tabId)
+        const echoed = nextTab.config.options.find((o) => o.id === configId)?.currentValue
+        if (String(echoed) === String(value)) {
+          // Verified by the runtime: the queued choice is now real.
+          this.tabs.set(tabId, { ...this.#tab(tabId), pendingConfig: { ...(this.#tab(tabId).pendingConfig ?? {}), [configId]: undefined } })
+          const cleaned = this.#tab(tabId)
+          this.tabs.set(tabId, clearPendingConfig({ ...cleaned, pendingConfig: Object.fromEntries(Object.entries(cleaned.pendingConfig).filter(([, v]) => v !== undefined)) }))
+          this.#broadcastTab(tabId)
+          this.log.info(`config ${configId}=${value} applied after ${Date.now() - started} ms (${attempt + 1} attempt(s))`)
+          return true
+        }
+      } catch (error) {
+        const e = classifyError(error)
+        this.log.warn(`set_config ${configId} attempt ${attempt + 1} failed: ${e.kind} ${e.message}`)
+      }
+      // Quadratic backoff: 0.25, 1, 2.25, 4, … s → ~30 s in total.
+      await new Promise((r) => setTimeout(r, baseDelayMs * (attempt + 1) * (attempt + 1)))
+    }
+    this.log.warn(`set_config ${configId} gave up after ${attempts} attempts; the queued choice stays pending`)
+    return false
   }
 
   /** Record a session in the cross-workspace index so it stays discoverable from any folder (feedback #2). */
@@ -541,18 +618,42 @@ export class Controller {
 
   // ───────────────────────── prompts ─────────────────────────
 
-  /** Current editor context for attachments (D-11). Returns null when the editor is outside the workspace. */
-  editorContext() {
+  /** Active editor as an attachment candidate: { path, line, hasSelection, lines, bytes } | null (outside workspace → null). */
+  #readActiveFile() {
+    const editor = vscode.window.activeTextEditor
+    if (!editor) return null
+    const fsPath = editor.document.uri.fsPath
+    if (this.#relative(fsPath) === fsPath) return null
+    const text = editor.document.getText()
+    const sel = editor.selection
+    return { path: this.#relative(fsPath), line: sel.active.line + 1, hasSelection: !sel.isEmpty, selectionLines: sel.isEmpty ? 0 : sel.end.line - sel.start.line + 1, lines: editor.document.lineCount, bytes: text.length }
+  }
+
+  #pushActiveFile() {
+    const next = this.#readActiveFile()
+    const same = (a, b) => a === b || (a && b && a.path === b.path && a.line === b.line && a.hasSelection === b.hasSelection)
+    if (same(this.activeFile, next)) return
+    this.activeFile = next
+    this.#broadcast({ type: FROM_HOST.ACTIVE_FILE, activeFile: next })
+  }
+
+  /** Current editor context for attachments (D-11). The open file's content is inlined when small enough. */
+  editorContext(tab = null) {
     const settings = this.settings()
     const editor = vscode.window.activeTextEditor
     if (!editor) return { openFile: null, selection: null }
     const fsPath = editor.document.uri.fsPath
     const inWorkspace = this.#relative(fsPath) !== fsPath || fsPath.startsWith(this.workspaceCwd)
     if (!inWorkspace) return { openFile: null, selection: null }
+    const rel = this.#relative(fsPath)
     const sel = editor.selection
-    const openFile = { path: this.#relative(fsPath), line: sel.active.line + 1 }
-    const selection = { path: this.#relative(fsPath), startLine: sel.start.line + 1, endLine: sel.end.line + 1, startColumn: sel.start.character + 1, text: sel.isEmpty ? '' : editor.document.getText(sel) }
-    return { openFile: settings.attachOpenFile ? openFile : null, selection: settings.attachSelection ? selection : null }
+    const wantFile = settings.attachOpenFile && (!tab || tab.attachActiveFile !== false)
+    const doc = editor.document
+    const text = doc.getText()
+    const small = doc.lineCount <= settings.attachFileContentMaxLines && text.length <= 32_000
+    const openFile = wantFile ? { path: rel, line: sel.active.line + 1, content: settings.attachFileContent && small ? text : null } : null
+    const selection = settings.attachSelection ? { path: rel, startLine: sel.start.line + 1, endLine: sel.end.line + 1, startColumn: sel.start.character + 1, text: sel.isEmpty ? '' : doc.getText(sel) } : null
+    return { openFile, selection }
   }
 
   async sendPrompt(tabId, text) {
@@ -564,8 +665,15 @@ export class Controller {
       const ensured = await this.#ensureSession(tabId)
       let current = ensured ?? tab
       if (!current.sessionId) { this.#toast('warn', this.t('toast.runtimeNotConnected')); return }
-      const fullText = buildPromptText(text, this.editorContext())
-      current = setUserMessage(current, text)
+      // Safety net: a queued model/effort the runtime has not confirmed yet is applied before the prompt.
+      const queuedNow = Object.entries(current.pendingConfig ?? {})
+      if (queuedNow.length && current.sessionId) { await this.#applyConfigWithRetry(tabId, queuedNow[0][0], queuedNow[0][1], { attempts: 1 }); current = this.#tab(tabId) ?? current }
+      const ctx = this.editorContext(current)
+      const fullText = buildPromptText(text, ctx)
+      const attachments = []
+      if (ctx.selection?.text) attachments.push({ kind: 'selection', path: ctx.selection.path, lines: ctx.selection.endLine - ctx.selection.startLine + 1 })
+      if (ctx.openFile) attachments.push({ kind: 'file', path: ctx.openFile.path, lines: null })
+      current = setUserMessage(current, text, attachments)
       if (current.title !== tab.title) { this.titles.set(current.sessionId, current.title); this.registry.setTitle(tabId, current.title); await this.globalState.update(TITLES_KEY, Object.fromEntries(this.titles)); this.#rememberSession(current.sessionId, { title: current.title }) }
       this.registry.setInFlight(tabId, true)
       this.tabs.set(tabId, current)
@@ -624,13 +732,20 @@ export class Controller {
 
   async setConfig(tabId, configId, value) {
     const tab = this.#tab(tabId)
-    if (!tab?.sessionId) return
+    if (!tab) return
+    if (!tab.sessionId) {
+      // Session still being created: remember the choice; #ensureSession applies it right after.
+      this.tabs.set(tabId, setPendingConfig(tab, configId, value))
+      this.#broadcastTab(tabId)
+      void this.#ensureSession(tabId)
+      return
+    }
     try {
       const options = await this.acp.setConfigOption({ sessionId: tab.sessionId, configId, value })
       if (options) this.tabs.set(tabId, setConfig(tab, options))
       else this.tabs.set(tabId, { ...tab, config: { ...tab.config, [configId === 'model' ? 'model' : 'effort']: String(value) } })
       this.#broadcastTab(tabId)
-    } catch (error) { this.#toast('error', userMessage(classifyError(error), this.t)) }
+    } catch (error) { const e = classifyError(error); this.log.warn(`set_config ${configId} failed: ${e.kind} ${e.message}`); this.#toast('error', userMessage(e, this.t)) }
   }
 
   // ───────────────────────── sessions list ─────────────────────────
@@ -677,6 +792,7 @@ export class Controller {
       case FROM_WEBVIEW.OPEN_FILE: this.#openFile(msg.path, msg.line); break
       case FROM_WEBVIEW.ANSWER_QUESTION: this.answerQuestion(msg.tabId, msg.requestId, msg.answers); break
       case FROM_WEBVIEW.SET_THEME: this.setTheme(msg.theme); break
+      case FROM_WEBVIEW.SET_ATTACH_ACTIVE_FILE: { const t = this.#tab(msg.tabId); if (t) { this.tabs.set(msg.tabId, setAttachActiveFile(t, msg.attach)); this.#broadcastTab(msg.tabId) } break }
       case FROM_WEBVIEW.REFRESH_SESSIONS: this.#refreshSessions(); break
       case 'bannerAction': this.#bannerAction(msg.id); break
       default: this.log.debug(`ignoring webview message type ${msg.type}`)
@@ -724,7 +840,7 @@ export class Controller {
   // ───────────────────────── broadcasting ─────────────────────────
 
   #snapshot() {
-    return { type: FROM_HOST.SNAPSHOT, runtime: this.runtime, tabs: [...this.tabs.values()], activeTabId: this.registry.activeTabId, sessions: this.sessions ?? [], settings: { locale: this.locale, theme: this.settings().theme, permissionMode: this.policy.mode, attachOpenFile: this.settings().attachOpenFile, attachSelection: this.settings().attachSelection } }
+    return { type: FROM_HOST.SNAPSHOT, runtime: this.runtime, tabs: [...this.tabs.values()], activeTabId: this.registry.activeTabId, sessions: this.sessions ?? [], settings: { locale: this.locale, theme: this.settings().theme, permissionMode: this.policy.mode, attachOpenFile: this.settings().attachOpenFile, attachSelection: this.settings().attachSelection, cachedConfigOptions: this.configCache.get(this.resolved?.version ?? '') ?? null, activeFile: this.activeFile } }
   }
 
   #broadcast(msg) { for (const b of this.bridges) b.post(msg).catch((e) => this.log.debug(`postMessage failed: ${e.message}`)) }

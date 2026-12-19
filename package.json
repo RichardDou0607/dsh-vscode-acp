@@ -1,7 +1,7 @@
 {
   "name": "dsh-vscode-acp",
   "displayName": "DSH for VS Code (ACP)",
-  "version": "0.4.3",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "Native VS Code chat extension that drives DeepSeek Harness through the official ACP profile (dsh --profile acp).",
@@ -207,6 +207,18 @@
           "type": "boolean",
           "default": true,
           "description": "Append the current selection as an <ide_selection> block (selected text included) to every prompt."
+        },
+        "dshAcp.attachFileContent": {
+          "type": "boolean",
+          "default": true,
+          "description": "Inline the active file's content inside the <ide_opened_file> attachment (not just its path) so the agent sees it without reading. Files above the line limit are attached by path only."
+        },
+        "dshAcp.attachFileContentMaxLines": {
+          "type": "number",
+          "default": 400,
+          "minimum": 10,
+          "maximum": 5000,
+          "description": "Maximum lines for inlining the active file's content into a prompt."
         },
         "dshAcp.hideTitleBarButton": {
           "type": "boolean",

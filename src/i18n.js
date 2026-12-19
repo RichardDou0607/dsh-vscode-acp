@@ -28,6 +28,7 @@ export const MESSAGES = {
     'tab.resumedNotice': "Session resumed. Earlier messages are not replayed by ACP; they remain in the desktop app's transcript.",
     'tab.reconnected': 'Reconnected.',
     'tab.interrupted': 'Reconnected. The previous step was interrupted — send a message to continue.',
+    'session.connecting': 'Connecting to the runtime to load the model list…',
 
     'errors.single-writer': 'This session is open in the desktop app or another window. Close it there, then resume it here.',
     'errors.disconnected': 'Runtime disconnected. Reconnecting…',
@@ -87,6 +88,7 @@ export const MESSAGES = {
     'tab.resumedNotice': '会话已恢复。ACP 不会重放之前的消息；它们仍保留在桌面端的对话记录里。',
     'tab.reconnected': '已重新连接。',
     'tab.interrupted': '已重新连接。上一步被中断——发送消息即可继续。',
+    'session.connecting': '正在连接运行时以加载模型列表…',
 
     'errors.single-writer': '此会话正在桌面端或另一个窗口中打开。请先在那里关闭，再在这里恢复。',
     'errors.disconnected': '运行时已断开。正在重连…',

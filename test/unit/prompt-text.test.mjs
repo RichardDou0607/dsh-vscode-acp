@@ -10,6 +10,9 @@ test('buildPromptText appends <ide_selection>/<ide_opened_file> like Claude Code
   assert.equal(full, 'explain this\n\n<ide_selection path="src/a.ts" startLine="5" endLine="9" startColumn="1">\nconst a = 1\n</ide_selection>\n\n<ide_opened_file path="src/a.ts" line="7" />')
   const emptySelection = { ...selection, text: '' }
   assert.equal(buildPromptText('q', { openFile: null, selection: emptySelection }), 'q\n\n<ide_selection path="src/a.ts" startLine="5" endLine="9" startColumn="1" />')
+  const withContent = buildPromptText('q', { openFile: { path: 'src/a.ts', line: 7, content: 'export const a = 1\nexport const b = 2' }, selection: null })
+  assert.equal(withContent, 'q\n\n<ide_opened_file path="src/a.ts" line="7">\nexport const a = 1\nexport const b = 2\n</ide_opened_file>', 'content is inlined inside the block')
+  assert.equal(buildPromptText('q', { openFile: { path: 'src/a.ts', line: 7, content: null }, selection: null }), 'q\n\n<ide_opened_file path="src/a.ts" line="7" />', 'no content → self-closing path only')
   assert.equal(buildPromptText('q', { openFile, selection, attachOpenFile: false, attachSelection: false }), 'q')
   assert.equal(buildPromptText('q', {}), 'q')
 })

@@ -219,6 +219,53 @@ export async function run() {
       return { entries: before, folders: [...new Set(sessions.map((s) => s.folder))] }
     })
 
+    await step('tab opened before the runtime is ready gets its session once ready; a model chosen beforehand is applied after creation', async () => {
+      await controller.stop()
+      const id = controller.newSession()
+      if (controller.acp?.connected) throw new Error('runtime still connected after stop()')
+      if (controller.tabs.get(id).sessionId) throw new Error('session must not exist while the runtime is stopped')
+      await controller.setConfig(id, 'reasoning_effort', 'low')
+      if (controller.tabs.get(id).pendingConfig?.reasoning_effort !== 'low') throw new Error('choice was not queued')
+      await controller.start()
+      await waitFor(() => controller.runtime.state === RUNTIME_STATE.READY, { label: 'ready', timeoutMs: 90_000 })
+      const readyAt = Date.now()
+      await waitFor(() => controller.tabs.get(id)?.sessionId, { label: 'session created after ready', timeoutMs: 30_000 })
+      await waitFor(() => controller.tabs.get(id).config.effort === 'Low', { label: 'queued effort applied (verified, retried until the runtime echoes it)', timeoutMs: 45_000 })
+      if (Object.keys(controller.tabs.get(id).pendingConfig).length) throw new Error('pendingConfig not cleared after a verified apply')
+      const appliedMs = Date.now() - readyAt
+      const cached = controller.configCache.get(controller.runtime.version)
+      if (!cached?.length) throw new Error('config cache not written')
+      await controller.closeSession(id)
+      return { effort: 'Low', appliedAfterMs: appliedMs, cachedOptions: cached.map((o) => o.id) }
+    })
+
+    await step('active file attachment: the prompt carries <ide_opened_file> with the file content, and the tab can opt out', async () => {
+      const readme = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'README.md')
+      const editor = await vscode.window.showTextDocument(readme)
+      const from = controller.tabs.get(tabId).items.length
+      const captured = []
+      const original = controller.acp.prompt.bind(controller.acp)
+      controller.acp.prompt = async (p) => { captured.push(p.text); return original(p) }
+      try {
+        if (!controller.activeFile || !/README\.md$/.test(controller.activeFile.path)) throw new Error(`activeFile not tracked: ${JSON.stringify(controller.activeFile)}`)
+        await controller.sendPrompt(tabId, '只回复 ok')
+        await waitFor(() => controller.tabs.get(tabId).inFlight === false, { label: 'attach turn', timeoutMs: 120_000 })
+        const sent = captured[0] ?? ''
+        if (!/<ide_opened_file path="README\.md" line="\d+">\n# acp-probe workspace/.test(sent)) throw new Error(`file content not inlined: ${JSON.stringify(sent.slice(0, 200))}`)
+        const userItem = controller.tabs.get(tabId).items.filter((i) => i.kind === 'user').at(-1)
+        if (!userItem.attachments?.some((a) => a.kind === 'file' && a.path === 'README.md')) throw new Error(`user bubble lacks the file attachment marker: ${JSON.stringify(userItem.attachments)}`)
+        const { setAttachActiveFile } = await import('../../src/session/store.js')
+        controller.tabs.set(tabId, setAttachActiveFile(controller.tabs.get(tabId), false))
+        captured.length = 0
+        await controller.sendPrompt(tabId, '只回复 ok')
+        await waitFor(() => controller.tabs.get(tabId).inFlight === false, { label: 'opt-out turn', timeoutMs: 120_000 })
+        const sent2 = captured[0] ?? ''
+        if (/ide_opened_file/.test(sent2)) throw new Error('opt-out tab still attached the file')
+        controller.tabs.set(tabId, setAttachActiveFile(controller.tabs.get(tabId), true))
+      } finally { controller.acp.prompt = original }
+      return { attached: /ide_opened_file/.test(captured[0] ?? ''), optOutWorks: !/ide_opened_file/.test(captured[1] ?? '') }
+    })
+
     await step('setConfig(reasoning_effort → low) takes effect on the real runtime and is reflected in the tab', async () => {
       const before = controller.tabs.get(tabId).config.effort
       await controller.setConfig(tabId, 'reasoning_effort', 'low')

@@ -20,6 +20,10 @@ export function createTab({ tabId, cwd, title = DEFAULT_TITLE }) {
     usage: { used: 0, size: 0 },
     config: { options: [], model: '', effort: '' },
     error: null, notice: null, lastStopReason: null, inFlight: false,
+    /** Model / effort chosen before the runtime session existed; applied right after it is created. */
+    pendingConfig: {},
+    /** Attach the active editor file to prompts sent from this tab (feedback: "把当前文件加进来"). */
+    attachActiveFile: true,
   }
 }
 
@@ -59,11 +63,23 @@ export function setConfig(tab, configOptions) {
   return patch(tab, { config: configState(options) })
 }
 
-/** User sent a message: append the bubble, mark the turn in flight, derive the title (D-16). */
-export function setUserMessage(tab, text) {
+export function setPendingConfig(tab, configId, value) {
+  return patch(tab, { pendingConfig: { ...tab.pendingConfig, [configId]: value } })
+}
+
+export function clearPendingConfig(tab) {
+  return Object.keys(tab.pendingConfig ?? {}).length ? patch(tab, { pendingConfig: {} }) : tab
+}
+
+export function setAttachActiveFile(tab, attach) {
+  return patch(tab, { attachActiveFile: Boolean(attach) })
+}
+
+/** User sent a message: append the bubble (with its context attachments, Claude Code style), mark the turn in flight, derive the title (D-16). */
+export function setUserMessage(tab, text, attachments = []) {
   const clean = String(text ?? '').trim()
   if (!clean) return tab
-  const items = [...tab.items, { kind: 'user', id: nextId('u'), text: clean }]
+  const items = [...tab.items, { kind: 'user', id: nextId('u'), text: clean, attachments: attachments.map((a) => ({ path: a.path, lines: a.lines ?? null, kind: a.kind ?? 'file' })) }]
   // The first user message names the tab (D-16) — "first" means no items yet, independent of the
   // localized default title the controller passed in.
   const titled = tab.items.length === 0 ? setTitle(tab, clean.replace(/\s+/g, ' ')) : tab

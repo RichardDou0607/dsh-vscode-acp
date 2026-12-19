@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import {
   createTab, setUserMessage, applyUpdate, addPermission, resolvePermission, endTurn, failTurn, setDisconnected,
   setSession, setConfig, flattenConfigOptions, toolTitleOf, DEFAULT_TITLE,
-  addQuestion, resolveQuestion, expireQuestion, setChangedFiles,
+  addQuestion, resolveQuestion, expireQuestion, setChangedFiles, setPendingConfig, clearPendingConfig, setAttachActiveFile,
 } from '../../src/session/store.js'
 import { PermissionPolicy } from '../../src/session/permission.js'
 import { SessionRegistry } from '../../src/session/registry.js'
@@ -22,10 +22,11 @@ const usage = (used, size = 1000000) => ({ sessionId: 's', update: { sessionUpda
 
 test('setUserMessage appends a bubble, flips to streaming and derives the title once (D-16)', () => {
   let tab = createTab({ tabId: 'T1', cwd: '/w' })
-  tab = setUserMessage(tab, '  Summarize   package.json ')
+  tab = setUserMessage(tab, '  Summarize   package.json ', [{ kind: 'selection', path: 'package.json', lines: 3 }])
   assert.equal(tab.items.length, 1)
   assert.equal(tab.items[0].kind, 'user')
   assert.equal(tab.items[0].text, 'Summarize   package.json')
+  assert.deepEqual(tab.items[0].attachments, [{ path: 'package.json', lines: 3, kind: 'selection' }], 'Claude Code style attachment marker on the bubble')
   assert.equal(tab.status, TAB_STATUS.STREAMING)
   assert.equal(tab.inFlight, true)
   assert.equal(tab.title, 'Summarize package.json')
@@ -278,4 +279,22 @@ test('changedFiles (Phase 4): last summary wins and keeps display names', () => 
   assert.deepEqual(tab.changedFiles, [{ path: '/w/a.ts', display: 'a.ts', kind: 'modified' }, { path: '/w/b.ts', display: '/w/b.ts', kind: 'modified' }])
   tab = setChangedFiles(tab, { seq: 11, files: [{ path: '/w/c.ts', display: 'c.ts' }] })
   assert.equal(tab.changedFiles.length, 1)
+})
+
+test('pendingConfig and attachActiveFile: choices made before the session exists are kept until cleared', () => {
+  let tab = createTab({ tabId: 'T', cwd: '/w' })
+  assert.deepEqual(tab.pendingConfig, {})
+  assert.equal(tab.attachActiveFile, true)
+  tab = setPendingConfig(tab, 'model', '["deepseek-official","deepseek-v4-pro"]')
+  tab = setPendingConfig(tab, 'reasoning_effort', 'low')
+  assert.deepEqual(tab.pendingConfig, { model: '["deepseek-official","deepseek-v4-pro"]', reasoning_effort: 'low' })
+  tab = setSession(tab, { sessionId: 's', configOptions: realConfigOptions })
+  assert.equal(tab.pendingConfig.model, '["deepseek-official","deepseek-v4-pro"]', 'setSession keeps the queued choices')
+  tab = clearPendingConfig(tab)
+  assert.deepEqual(tab.pendingConfig, {})
+  assert.equal(clearPendingConfig(tab), tab, 'no-op when already empty')
+  tab = setAttachActiveFile(tab, false)
+  assert.equal(tab.attachActiveFile, false)
+  tab = setUserMessage(tab, 'hi')
+  assert.equal(tab.attachActiveFile, false, 'survives a new turn')
 })
