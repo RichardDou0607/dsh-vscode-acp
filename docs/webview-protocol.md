@@ -1,0 +1,118 @@
+# Webview ⇄ extension-host protocol
+
+Single source of truth for the postMessage contract between the Preact chat UI
+(`webview/`) and the extension host (`src/webview/bridge.js`, `src/extension.js`).
+Both sides import the constants from `src/shared/protocol.js` (the webview bundle
+builds it in). Everything is plain JSON; no functions, no Dates, no undefined
+(use `null`).
+
+Transport: `window.postMessage` inside the webview (VS Code serializes it), acquired
+via `acquireVsCodeApi()` once. `dev.html` runs without VS Code and installs a mock
+`acquireVsCodeApi` that echoes canned `snapshot`/`patch` traffic.
+
+## Webview → host
+
+| `type` | payload | notes |
+| --- | --- | --- |
+| `ready` | — | sent once on load; host answers with a full `snapshot` |
+| `prompt` | `{ tabId, text }` | text is trimmed by the UI; host appends `<ide_opened_file>`/`<ide_selection>` context itself (D-11) |
+| `cancel` | `{ tabId }` | stop the in-flight turn |
+| `permission` | `{ tabId, requestId, optionId, rememberKind: boolean }` | answer one approval; `rememberKind=true` asks the policy to auto-allow this tool title for the rest of the session |
+| `newSession` | — | open a fresh tab and make it active |
+| `resumeSession` | `{ sessionId }` | open (or focus) a tab for a listed session |
+| `closeSession` | `{ tabId }` | close the tab (and the server-side session) |
+| `setActiveTab` | `{ tabId }` | user switched tab inside the webview |
+| `setConfig` | `{ tabId, configId, value }` | `model` / `reasoning_effort` |
+| `openFile` | `{ path, line? }` | user clicked a file path in a message |
+| `refreshSessions` | — | re-run `session/list` |
+| `bannerAction` | `{ id }` | a runtime-banner button was clicked; `id` is a `BANNER_ACTION` (`install` / `npx` / `reconnect` / `logs`) |
+
+Slash commands (`/new`, `/resume`, `/close`, `/model`, `/effort`, `/cancel`) are
+parsed **inside the webview** and mapped onto the messages above; the host never
+sees slash text.
+
+## Host → webview
+
+| `type` | payload | notes |
+| --- | --- | --- |
+| `snapshot` | `{ runtime, tabs, activeTabId, sessions, settings }` | full replace; sent on `ready` and after any host-side reset |
+| `patch` | `{ tab }` | replace the tab with this id (reducer produced a new state) |
+| `runtime` | `{ runtime }` | runtime state/banner changed |
+| `sessions` | `{ sessions }` | resumable session list changed |
+| `closed` | `{ tabId }` | a tab was closed host-side (command palette, tree) |
+| `activeTab` | `{ tabId }` | active tab changed host-side |
+| `toast` | `{ level: 'info' \| 'warn' \| 'error', text }` | transient notice |
+
+Messages are **state, not deltas**: the UI renders `tab` objects as given and
+keeps only UI-local state (input draft, collapsed thoughts, open tool cards) keyed
+by item ids so a `patch` does not reset them.
+
+## Shapes
+
+```js
+// Runtime (process) status — one per window.
+runtime = {
+  state: 'unresolved' | 'starting' | 'ready' | 'reconnecting' | 'stopped' | 'failed',
+  attempt: number,            // reconnect attempt counter (0 until first retry)
+  version: string | null,     // `dsh --version`
+  source: string | null,      // 'setting' | 'path' | 'desktop' | 'npx'
+  banner: null | {
+    kind: 'info' | 'warn' | 'error',
+    text: string,
+    actions?: [{ id: string, label: string }],  // ids: 'install' | 'npx' | 'reconnect' | 'logs' | 'openDesktop'
+  },
+}
+
+// One chat tab. Items are in display order.
+tab = {
+  tabId: string,
+  sessionId: string | null,      // null until session/new succeeded
+  title: string,                 // first user message digest, client-side (D-16)
+  cwd: string,
+  status: 'idle' | 'streaming' | 'awaiting_permission' | 'error' | 'disconnected',
+  items: item[],
+  permissions: permission[],     // pending approvals (1 at a time in practice)
+  usage: { used: number, size: number },
+  config: { options: configOption[], model: string, effort: string },  // current values
+  error: null | string,          // human-readable, already localized by host
+  notice: null | string,         // host-side info line ("Reconnected.", "Session resumed…"); cleared by the next user message
+  lastStopReason: null | 'end_turn' | 'max_tokens' | 'refusal' | 'cancelled',
+}
+
+item =
+  | { kind: 'user',      id, text }
+  | { kind: 'assistant', id, messageId, text, partial: boolean }   // partial = still streaming chunks with this messageId
+  | { kind: 'thought',   id, messageId, text, partial: boolean }
+  | { kind: 'tool',      id, toolCallId, title, status: 'in_progress' | 'completed' | 'failed',
+                        input: string | null,          // rawInput pretty-printed, may be long
+                        output: string[],              // text parts of tool_call_update.content
+                        cancelled: boolean }           // failed + "tool call aborted" (D-15)
+
+permission = {
+  requestId: string,            // JSON-RPC id; answers are deduped by this
+  toolCallId: string,
+  title: string,                // from the cached tool_call (D-6)
+  input: string | null,
+  options: [{ optionId, kind: 'allow_once' | 'reject_once', name }],
+}
+
+configOption = { id: 'model' | 'reasoning_effort', name, currentValue,
+                 options: [{ value, name, description?, group?, groupName? }] }  // groups flattened
+
+sessions = [{ sessionId, cwd, title, open: boolean }]   // open = already in a tab
+
+settings = { permissionMode: 'ask' | 'allowSameKind', attachOpenFile: boolean, attachSelection: boolean }
+```
+
+## ids and ordering
+
+- `user`/`assistant`/`thought` ids are stable strings the host assigns; a `patch`
+  with the same `id` means "same item, maybe more text".
+- Assistant chunks that share a `messageId` are concatenated into one item.
+- A new `messageId` after a previous assistant item starts a new item.
+- Tool `output` grows via `tool_call_update` matched on `toolCallId`.
+
+## Errors the UI must show without host help
+
+- `acquireVsCodeApi` missing → render a one-line "open inside VS Code" notice.
+- Unknown message `type` → ignore (forward-compat).

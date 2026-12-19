@@ -1,0 +1,67 @@
+/**
+ * Webview ⇄ host message contract. See docs/webview-protocol.md.
+ * Imported by both src/webview/bridge.js and webview/src/* (bundled by esbuild).
+ */
+export const FROM_WEBVIEW = Object.freeze({
+  READY: 'ready',
+  PROMPT: 'prompt',
+  CANCEL: 'cancel',
+  PERMISSION: 'permission',
+  NEW_SESSION: 'newSession',
+  RESUME_SESSION: 'resumeSession',
+  CLOSE_SESSION: 'closeSession',
+  SET_ACTIVE_TAB: 'setActiveTab',
+  SET_CONFIG: 'setConfig',
+  OPEN_FILE: 'openFile',
+  REFRESH_SESSIONS: 'refreshSessions',
+})
+
+export const FROM_HOST = Object.freeze({
+  SNAPSHOT: 'snapshot',
+  PATCH: 'patch',
+  RUNTIME: 'runtime',
+  SESSIONS: 'sessions',
+  CLOSED: 'closed',
+  ACTIVE_TAB: 'activeTab',
+  TOAST: 'toast',
+})
+
+export const RUNTIME_STATE = Object.freeze({
+  UNRESOLVED: 'unresolved',
+  STARTING: 'starting',
+  READY: 'ready',
+  RECONNECTING: 'reconnecting',
+  STOPPED: 'stopped',
+  FAILED: 'failed',
+})
+
+export const TAB_STATUS = Object.freeze({
+  IDLE: 'idle',
+  STREAMING: 'streaming',
+  AWAITING_PERMISSION: 'awaiting_permission',
+  ERROR: 'error',
+  DISCONNECTED: 'disconnected',
+})
+
+export const BANNER_ACTION = Object.freeze({
+  INSTALL: 'install',
+  NPX: 'npx',
+  RECONNECT: 'reconnect',
+  LOGS: 'logs',
+  OPEN_DESKTOP: 'openDesktop',
+})
+
+export const PERMISSION_MODE = Object.freeze({
+  ASK: 'ask',
+  ALLOW_SAME_KIND: 'allowSameKind',
+})
+
+/** Slash commands are parsed in the webview; the host never sees the raw text. */
+export const SLASH_COMMANDS = Object.freeze([
+  { name: '/new', about: 'Start a new session' },
+  { name: '/resume', about: 'Pick a session to resume' },
+  { name: '/close', about: 'Close the current session' },
+  { name: '/model', about: 'Switch model' },
+  { name: '/effort', about: 'Switch reasoning effort' },
+  { name: '/cancel', about: 'Stop the current turn' },
+])

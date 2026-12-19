@@ -1,25 +1,230 @@
 {
   "name": "dsh-vscode-acp",
-  "version": "0.0.0-spike",
+  "displayName": "DSH for VS Code (ACP)",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "DSH for VS Code: a native chat extension that drives DeepSeek Harness through the official ACP profile (dsh --profile acp). Phase 0 spike.",
+  "description": "Native VS Code chat extension that drives DeepSeek Harness through the official ACP profile (dsh --profile acp).",
   "license": "MIT",
+  "publisher": "richarddou",
+  "repository": "https://github.com/RichardDou0607/dsh-vscode-acp",
+  "keywords": [
+    "deepseek",
+    "dsh",
+    "agent",
+    "chat",
+    "acp"
+  ],
+  "categories": [
+    "Other",
+    "AI"
+  ],
   "engines": {
+    "vscode": "^1.94.0",
     "node": ">=20"
   },
+  "main": "./dist/extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "dsh-acp",
+          "title": "DSH",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "dsh-acp": [
+        {
+          "id": "dshAcp.sessions",
+          "name": "Sessions",
+          "type": "tree",
+          "icon": "media/icon.svg"
+        },
+        {
+          "id": "dshAcp.chat",
+          "name": "Chat",
+          "type": "webview",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "dshAcp.sessions",
+        "contents": "No DSH sessions yet.\n[New Session](command:dshAcp.newSession)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "dshAcp.openChat",
+        "title": "DSH: Open Chat in Side Bar"
+      },
+      {
+        "command": "dshAcp.openChatTab",
+        "title": "DSH: Open Chat in Editor Tab"
+      },
+      {
+        "command": "dshAcp.newSession",
+        "title": "DSH: New Session",
+        "icon": "$(add)"
+      },
+      {
+        "command": "dshAcp.resumeSession",
+        "title": "DSH: Resume Session…"
+      },
+      {
+        "command": "dshAcp.closeSession",
+        "title": "DSH: Close Session",
+        "icon": "$(close)"
+      },
+      {
+        "command": "dshAcp.stop",
+        "title": "DSH: Stop Current Turn",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "dshAcp.showLogs",
+        "title": "DSH: Show Logs"
+      },
+      {
+        "command": "dshAcp.reconnect",
+        "title": "DSH: Reconnect Runtime"
+      },
+      {
+        "command": "dshAcp.focusChat",
+        "title": "DSH: Focus Chat Input"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "dshAcp.newSession",
+          "when": "view == dshAcp.sessions",
+          "group": "navigation@1"
+        },
+        {
+          "command": "dshAcp.resumeSession",
+          "when": "view == dshAcp.sessions",
+          "group": "navigation@2"
+        },
+        {
+          "command": "dshAcp.showLogs",
+          "when": "view == dshAcp.sessions",
+          "group": "navigation@3"
+        },
+        {
+          "command": "dshAcp.stop",
+          "when": "view == dshAcp.chat",
+          "group": "navigation@1"
+        },
+        {
+          "command": "dshAcp.newSession",
+          "when": "view == dshAcp.chat",
+          "group": "navigation@2"
+        },
+        {
+          "command": "dshAcp.reconnect",
+          "when": "view == dshAcp.chat",
+          "group": "navigation@3"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "dshAcp.closeSession",
+          "when": "view == dshAcp.sessions && viewItem == dshSession",
+          "group": "inline"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "dshAcp.focusChat",
+        "key": "ctrl+shift+d",
+        "mac": "cmd+shift+d"
+      }
+    ],
+    "configuration": {
+      "title": "DSH (ACP)",
+      "properties": {
+        "dshAcp.command": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to the `dsh` executable. Leave empty to resolve: PATH → desktop app's bundled CLI → `npx --yes @deepseek-ai/dsh@<pinVersion>`."
+        },
+        "dshAcp.profile": {
+          "type": "string",
+          "default": "acp",
+          "description": "DSH profile to launch (`dsh --profile <name>`). Derive a dedicated profile later if you want plugins inside VS Code."
+        },
+        "dshAcp.pinVersion": {
+          "type": "string",
+          "default": "0.3.0-rc.4",
+          "description": "Version used by the npx fallback and shown as the recommended runtime."
+        },
+        "dshAcp.permissionMode": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "allowSameKind"
+          ],
+          "default": "ask",
+          "description": "`ask`: every sandbox escalation shows an approval card. `allowSameKind`: after allowing a tool once, the same tool title is auto-allowed for the rest of that session."
+        },
+        "dshAcp.ideMcpPort": {
+          "type": "number",
+          "default": 47321,
+          "description": "Preferred loopback port for the IDE MCP server. Falls back to a random port when busy."
+        },
+        "dshAcp.traceProtocol": {
+          "type": "boolean",
+          "default": false,
+          "description": "Write every ACP message (redacted) to the DSH output channel."
+        },
+        "dshAcp.attachOpenFile": {
+          "type": "boolean",
+          "default": true,
+          "description": "Append the active editor file as an <ide_opened_file> block to every prompt."
+        },
+        "dshAcp.attachSelection": {
+          "type": "boolean",
+          "default": true,
+          "description": "Append the current selection as an <ide_selection> block (selected text included) to every prompt."
+        }
+      }
+    }
+  },
   "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:ext": "node scripts/build.mjs --ext",
+    "build:webview": "node scripts/build.mjs --webview",
+    "watch": "node scripts/build.mjs --watch",
+    "vscode:prepublish": "node scripts/build.mjs",
+    "package": "vsce package --no-dependencies --allow-missing-repository",
+    "test": "node --test \"test/unit/**/*.test.mjs\"",
+    "test:integration": "node --test \"test/integration/**/*.test.mjs\"",
+    "test:ext": "node scripts/test-extension.mjs",
     "spike": "node spike/acp-probe.mjs",
     "spike:all": "node spike/acp-probe.mjs && node spike/acp-probe-edge.mjs && node spike/acp-probe-patch-mcp.mjs",
-    "contract": "node scripts/contract.mjs",
-    "test": "node --test"
+    "contract": "node scripts/contract.mjs"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "^2.15.0"
-  },
-  "devDependencies": {
+    "@agentclientprotocol/sdk": "^2.15.0",
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.5.0",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.94.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "preact": "^11.3.0"
   }
 }
