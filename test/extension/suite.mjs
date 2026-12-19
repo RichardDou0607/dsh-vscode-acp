@@ -11,7 +11,7 @@
  *   6. kill dsh → runtime `reconnecting` with banner → `ready` again → tab resumed
  */
 import * as vscode from 'vscode'
-import { writeFileSync, mkdtempSync, symlinkSync, existsSync } from 'node:fs'
+import { writeFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
@@ -61,6 +61,121 @@ export async function run() {
       await waitFor(() => controller.runtime.state === RUNTIME_STATE.READY, { timeoutMs: 90_000, label: 'runtime ready' })
       return { version: controller.runtime.version, source: controller.runtime.source, mcpUrl: controller.mcp?.url ?? null, features: controller.acp?.features }
     })
+
+    // ───────────────────────── reload phases (scripts/test-extension.mjs --reload) ─────────────────────────
+    // Two independent VS Code launches share one user-data-dir. VS Code's test window does not flush
+    // extension storage (globalState/workspaceState) on exit — verified with probes — so the client-side
+    // tab registry cannot be checked this way (the real "Reload Window" flushes it; verified manually on
+    // the real machine). What CAN be verified across processes is the durable side: sessions persisted by
+    // dsh are listed and resumable from a fresh runtime, and continue afterwards (D-16 / D-8).
+    // ── installed VSIX (scripts/test-extension.mjs --installed): real package, real ~/.dsh, zh-CN host ──
+    if (process.env.DSH_SMOKE_PHASE === 'installed') {
+      await step('installed: the packaged VSIX bits are the ones running (unpacked extension/, not the dev tree)', async () => {
+        const ext = vscode.extensions.getExtension('richarddou.dsh-vscode-acp')
+        if (!ext) throw new Error('richarddou.dsh-vscode-acp is not loaded')
+        if (!/\/vsix\/extension$/.test(ext.extensionPath) || existsSync(join(ext.extensionPath, 'src'))) throw new Error(`unexpected extension path: ${ext.extensionPath}`)
+        return { version: ext.packageJSON.version, path: ext.extensionPath.replace(homedir(), '~'), hasSrc: existsSync(join(ext.extensionPath, 'src')), envLanguage: vscode.env.language, localeAtStart: controller.locale }
+      })
+      await step('installed: dshAcp.uiLanguage=zh-CN switches the host strings live (no language pack needed)', async () => {
+        const cfg0 = vscode.workspace.getConfiguration('dshAcp')
+        if (controller.locale !== 'en') throw new Error(`expected en before the switch (VS Code language ${vscode.env.language}), got ${controller.locale}`)
+        await cfg0.update('uiLanguage', 'zh-CN', vscode.ConfigurationTarget.Global)
+        await waitFor(() => controller.locale === 'zh-CN', { label: 'locale switch', timeoutMs: 5_000 })
+        if (controller.t('tab.newSession') !== '新会话') throw new Error(`zh table not live: ${controller.t('tab.newSession')}`)
+        return { locale: controller.locale, sample: controller.t('toast.turnRunning') }
+      })
+      await step('installed: zh-CN host strings are live (tabs, notices, banners come from the Chinese table)', async () => {
+        const cfg = vscode.workspace.getConfiguration('dshAcp')
+        await cfg.update('profile', 'vscode', vscode.ConfigurationTarget.Global) // real ~/.dsh already has the vscode profile + companion
+        await controller.stop()
+        await controller.start()
+        await waitFor(() => controller.runtime.state === RUNTIME_STATE.READY, { label: 'vscode profile ready', timeoutMs: 90_000 })
+        await waitFor(() => controller.runtime.bridge === 'connected', { label: 'companion connected', timeoutMs: 30_000 })
+        const id = controller.newSession()
+        const tab = controller.tabs.get(id)
+        if (tab.title !== '新会话') throw new Error(`expected the zh tab title, got ${tab.title}`)
+        if (controller.t('tab.interrupted') !== '已重新连接。上一步被中断——发送消息即可继续。') throw new Error(`zh table mismatch: ${controller.t('tab.interrupted')}`)
+        if (controller.t('runtime.autoApprove', {}) !== '自动批准已开启：所有沙箱提权都会自动放行，不再询问（dshAcp.permissionMode = auto）。') throw new Error('zh table mismatch (auto banner)')
+        return { tabTitle: tab.title, bridge: controller.runtime.bridge, sample: controller.t('toast.turnRunning') }
+      })
+      await step('installed: ask_user_question round trip on the real ~/.dsh (question card → answer → agent continues)', async () => {
+        const id = controller.registry.activeTabId
+        const from = controller.tabs.get(id).items.length
+        const turn = controller.sendPrompt(id, '请使用 ask_user_question 工具问我一个问题：question 为 "Which color do you prefer?"，options 为 红色、绿色、蓝色（单选，不要 timeout 参数）。拿到我的回答后，用一句话复述我选的颜色。')
+        await waitFor(() => controller.tabs.get(id).inFlight, { label: 'turn to start', timeoutMs: 60_000 })
+        await waitFor(() => controller.tabs.get(id).questions.some((q) => q.status === 'open') || (!controller.tabs.get(id).inFlight), { label: 'question card', timeoutMs: 120_000 })
+        const question = controller.tabs.get(id).questions.find((q) => q.status === 'open')
+        if (!question) throw new Error(`no question arrived; tools=${titlesOf(id)}`)
+        const item = question.questions[0]
+        const green = (item.options ?? []).find((o) => /绿|green/i.test(o.label)) ?? item.options[0]
+        controller.answerQuestion(id, question.requestId, [{ id: item.id, selected: [green.label] }])
+        await turn
+        await waitFor(() => !controller.tabs.get(id).inFlight, { label: 'turn to finish', timeoutMs: 120_000 })
+        const tab = controller.tabs.get(id)
+        const reply = tab.items.slice(from).filter((i) => i.kind === 'assistant').at(-1)?.text ?? ''
+        if (!/绿|green/i.test(reply)) throw new Error(`reply does not mention the chosen color: ${reply.slice(0, 200)}`)
+        return { options: item.options.map((o) => o.label), selected: green.label, reply: reply.slice(0, 120), bridge: controller.runtime.bridge }
+      })
+      await step('installed: a file-writing turn fills changedFiles on the real ~/.dsh', async () => {
+        const id = controller.registry.activeTabId
+        await controller.sendPrompt(id, '先用 bash 在当前工作区创建 installed-check.txt（内容 hello），最后只回复 done。')
+        await waitFor(() => !controller.tabs.get(id).inFlight, { label: 'file turn', timeoutMs: 120_000 })
+        await waitFor(() => controller.tabs.get(id).changedFiles.length > 0, { label: 'changedFiles', timeoutMs: 15_000 })
+        const files = controller.tabs.get(id).changedFiles.map((f) => `${f.kind}:${f.display}`)
+        if (!files.some((f) => /installed-check\.txt/.test(f))) throw new Error(`installed-check.txt missing: ${files.join(', ')}`)
+        return { changedFiles: files }
+      })
+      report.ok = true
+      return
+    }
+    if (process.env.DSH_SMOKE_PHASE === 'setup') {
+      const ids = await step('setup: two sessions, each with one completed turn, closed cleanly (stdin EOF on deactivate)', async () => {
+        const out = []
+        for (const text of ['只回复 ok', '只回复 ok']) {
+          const id = controller.newSession()
+          await controller.sendPrompt(id, text)
+          await waitFor(() => controller.tabs.get(id).inFlight === false, { label: 'setup turn', timeoutMs: 120_000 })
+          const tab = controller.tabs.get(id)
+          if (tab.status !== TAB_STATUS.IDLE || !tab.sessionId) throw new Error(`setup turn failed: ${tab.status} ${tab.error}`)
+          out.push({ tabId: id, sessionId: tab.sessionId, title: tab.title })
+        }
+        return out
+      })
+      report.setup = ids
+      report.ok = true
+      return
+    }
+    if (process.env.DSH_SMOKE_PHASE === 'verify') {
+      const setupPath = process.env.DSH_SMOKE_SETUP_RESULT
+      if (!setupPath || !existsSync(setupPath)) throw new Error('verify phase needs DSH_SMOKE_SETUP_RESULT pointing at setup.json')
+      const setup = JSON.parse(readFileSync(setupPath, 'utf8'))
+      const wanted = (setup.setup ?? []).map((x) => x.sessionId)
+      if (wanted.length < 2) throw new Error('setup.json holds fewer than two sessions')
+      await step('verify: a fresh runtime lists both sessions persisted by the previous process (session/list)', async () => {
+        await waitFor(() => wanted.every((id) => (controller.sessions ?? []).some((s) => s.sessionId === id)), { label: 'session/list to include both setup sessions', timeoutMs: 30_000 })
+        return { listed: (controller.sessions ?? []).map((x) => ({ id: x.sessionId.slice(0, 8), title: x.title, open: x.open })) }
+      })
+      await step('verify: both sessions resume in the new window (history not replayed, notice shown) and continue', async () => {
+        const results = []
+        for (const id of wanted) {
+          const tabId = await controller.resumeSession(id)
+          await waitFor(() => controller.tabs.get(tabId)?.status === TAB_STATUS.IDLE, { label: `resume ${id.slice(0, 8)}`, timeoutMs: 60_000 })
+          const tab = controller.tabs.get(tabId)
+          if (!/resumed|Reconnected|恢复/i.test(tab.notice ?? '')) throw new Error(`expected a resumed notice, got ${JSON.stringify(tab.notice)}`)
+          if (tab.items.length !== 0) throw new Error(`history should not be replayed, found ${tab.items.length} items`)
+          const from = tab.items.length
+          await controller.sendPrompt(tabId, '只回复 ok')
+          await waitFor(() => controller.tabs.get(tabId).inFlight === false, { label: `turn in ${id.slice(0, 8)}`, timeoutMs: 120_000 })
+          const after = controller.tabs.get(tabId)
+          const reply = after.items.slice(from).filter((i) => i.kind === 'assistant').at(-1)?.text ?? ''
+          if (after.status !== TAB_STATUS.IDLE || !/ok/i.test(reply)) throw new Error(`resumed session did not continue: ${after.status} ${after.error} ${reply.slice(0, 80)}`)
+          results.push({ sessionId: id.slice(0, 8), notice: tab.notice.slice(0, 40), reply: reply.slice(0, 40) })
+        }
+        return results
+      })
+      report.ok = true
+      return
+    }
 
     const tabId = await step('new session', async () => controller.newSession())
 
@@ -497,7 +612,19 @@ export async function run() {
       if (tab.questions.find((q) => q.requestId === question.requestId)?.status !== 'answered') throw new Error('question not marked answered')
       const reply = tab.items.filter((i) => i.kind === 'assistant').at(-1)?.text ?? ''
       if (!/green|绿/i.test(reply)) throw new Error(`reply does not mention the chosen color: ${reply.slice(0, 200)}`)
-      return { requestId: question.requestId, question: item.question, options: item.options?.map((o) => o.label), selected, toolStatus: tool.status, reply: reply.slice(0, 120) }
+      return { tabId: id, requestId: question.requestId, question: item.question, options: item.options?.map((o) => o.label), selected, toolStatus: tool.status, reply: reply.slice(0, 120) }
+    })
+
+    await step('changed files: a turn that writes files (bash + file tool) fills tab.changedFiles', async () => {
+      const id = qTab.tabId
+      const from = controller.tabs.get(id).items.length
+      await controller.sendPrompt(id, '先用 bash 在当前工作区创建 smoke-bash.txt（内容 a），再用你的文件写入工具创建 smoke-tool.txt（内容 b），最后只回复 done。')
+      await waitFor(() => !controller.tabs.get(id).inFlight, { label: 'file-creating turn', timeoutMs: 120_000 })
+      await waitFor(() => controller.tabs.get(id).changedFiles.length > 0, { label: 'changedFiles', timeoutMs: 15_000 })
+      const files = controller.tabs.get(id).changedFiles
+      if (!files.some((f) => /smoke-bash\.txt/.test(f.path))) throw new Error(`bash-made file missing: ${files.map((f) => f.path).join(', ')}`)
+      if (!files.some((f) => /smoke-tool\.txt/.test(f.path))) throw new Error(`tool-made file missing: ${files.map((f) => f.path).join(', ')}`)
+      return { changedFiles: files.map((f) => `${f.kind ?? '?'}:${f.display}`) }
     })
 
     await step('back on the acp profile: no companion, bridge disconnected, chat still works (plain behaviour preserved)', async () => {

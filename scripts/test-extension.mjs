@@ -8,9 +8,10 @@
  *   DSH_SMOKE_SKIP_MCP=1 ...                   # (reserved)
  */
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync, readFileSync, existsSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, dirname } from 'node:path'
+import { join, dirname, basename } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -33,41 +34,89 @@ const resultPath = join(tmp, 'result.json')
 const workspace = join(root, 'spike', 'workspace')
 mkdirSync(workspace, { recursive: true })
 
+// `--installed`: verify the packaged VSIX instead of the development tree. The VSIX is unpacked and its
+// `extension/` folder is loaded verbatim (exactly the files `code --install-extension` deploys), with
+// zh-cn so the Chinese host strings are exercised on the real machine and real ~/.dsh.
+const installed = process.argv.includes('--installed')
+let vsix = null
+let vsixExtensionDir = null
+if (installed) {
+  const candidates = readdirSync(root).filter((f) => f.endsWith('.vsix')).map((f) => join(root, f)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
+  vsix = candidates[0]
+  if (!vsix) { console.error('[smoke] --installed needs a .vsix in the repo root (run npm run package)'); process.exit(2) }
+  vsixExtensionDir = join(tmp, 'vsix', 'extension')
+  mkdirSync(join(tmp, 'vsix'), { recursive: true })
+  execFileSync('unzip', ['-q', vsix, '-d', join(tmp, 'vsix')])
+  if (!existsSync(join(vsixExtensionDir, 'package.json'))) { console.error('[smoke] unpacked VSIX has no extension/package.json'); process.exit(2) }
+  console.log(`[smoke] verifying the packaged bits of ${basename(vsix)} (${vsixExtensionDir.replace(tmp, '<tmp>')})`)
+}
+
 const args = [
   '--new-window',
+  '--locale=en', // deterministic: the dev suite asserts English strings; the installed run switches zh-CN via dshAcp.uiLanguage
   '--skip-welcome', '--skip-release-notes', '--disable-workspace-trust',
   `--user-data-dir=${join(tmp, 'user-data')}`,
   `--extensions-dir=${join(tmp, 'extensions')}`,
-  '--extensionDevelopmentPath=' + root,
+  '--extensionDevelopmentPath=' + (installed ? vsixExtensionDir : root),
   '--extensionTestsPath=' + join(root, 'test', 'extension', 'suite.mjs'),
   workspace,
 ]
 
-const started = Date.now()
-const env = { ...process.env, DSH_SMOKE_RESULT: resultPath }
-delete env.ELECTRON_RUN_AS_NODE // a truthy value makes Electron run as plain Node instead of VS Code
-const child = spawn(executable, args, { stdio: ['ignore', 'pipe', 'pipe'], env })
-let tail = ''
-child.stdout.on('data', (d) => { tail = (tail + d.toString()).slice(-8_000); process.stdout.write(d) })
-child.stderr.on('data', (d) => { tail = (tail + d.toString()).slice(-8_000); process.stderr.write(d) })
-const timer = setTimeout(() => { console.error('[smoke] global timeout (10 min) → killing VS Code'); child.kill('SIGKILL') }, 10 * 60_000)
+/**
+ * One VS Code launch. `phase` selects the suite branch (undefined = the full smoke). Resolves with
+ * `{ ok, code, report, seconds }`; the caller decides the process exit code.
+ */
+function launch({ phase, resultPath, label = 'smoke' }) {
+  const started = Date.now()
+  const env = { ...process.env, DSH_SMOKE_RESULT: resultPath }
+  if (phase) env.DSH_SMOKE_PHASE = phase; else delete env.DSH_SMOKE_PHASE
+  if (installed) env.DSH_SMOKE_INSTALLED = '1'; else delete env.DSH_SMOKE_INSTALLED
+  delete env.ELECTRON_RUN_AS_NODE // a truthy value makes Electron run as plain Node instead of VS Code
+  const phaseArgs = phase ? ['--disable-restore-windows', '--skip-welcome'] : []
+  const child = spawn(executable, [...args, ...phaseArgs], { stdio: ['ignore', 'pipe', 'pipe'], env })
+  let tail = ''
+  const tee = (d, out) => { tail = (tail + d.toString()).slice(-8_000); out.write(d) }
+  child.stdout.on('data', (d) => tee(d, process.stdout))
+  child.stderr.on('data', (d) => tee(d, process.stderr))
+  const timer = setTimeout(() => { console.error(`[${label}] global timeout (10 min) → killing VS Code`); child.kill('SIGKILL') }, 10 * 60_000)
+  return new Promise((resolve) => {
+    child.on('exit', (code, signal) => {
+      clearTimeout(timer)
+      const seconds = Number(((Date.now() - started) / 1000).toFixed(1))
+      let report = null
+      if (existsSync(resultPath)) { try { report = JSON.parse(readFileSync(resultPath, 'utf8')) } catch (e) { console.error(`[${label}] result.json unreadable:`, e.message) } }
+      console.log(`\n[${label}] VS Code exited code=${code} signal=${signal ?? '-'} after ${seconds}s`)
+      if (report) {
+        console.log(`[${label}] steps: ${report.steps.filter((s) => s.ok).length}/${report.steps.length} ok`)
+        for (const s of report.steps) console.log(`  ${s.ok ? '✅' : '❌'} ${s.name} (${s.ms}ms)${s.ok && s.detail ? ' ' + JSON.stringify(s.detail).slice(0, 220) : ''}`)
+        if (!report.ok) { console.error(`[${label}] error:\n` + report.error); console.error(`[${label}] last log lines:\n` + (report.logLines ?? []).slice(-25).join('\n')) }
+      } else {
+        console.error(`[${label}] no result.json written; VS Code tail:\n` + tail.slice(-3_000))
+      }
+      resolve({ ok: code === 0 && report?.ok === true, code, report, seconds })
+    })
+  })
+}
 
-child.on('exit', (code, signal) => {
-  clearTimeout(timer)
-  const elapsed = ((Date.now() - started) / 1000).toFixed(1)
-  let report = null
-  if (existsSync(resultPath)) { try { report = JSON.parse(readFileSync(resultPath, 'utf8')) } catch (e) { console.error('[smoke] result.json unreadable:', e.message) } }
-  console.log(`\n[smoke] VS Code exited code=${code} signal=${signal ?? '-'} after ${elapsed}s`)
-  if (report) {
-    console.log(`[smoke] steps: ${report.steps.filter((s) => s.ok).length}/${report.steps.length} ok`)
-    for (const s of report.steps) console.log(`  ${s.ok ? '✅' : '❌'} ${s.name} (${s.ms}ms)${s.ok && s.detail ? ' ' + JSON.stringify(s.detail).slice(0, 220) : ''}`)
-    if (!report.ok) { console.error('[smoke] error:\n' + report.error); console.error('[smoke] last log lines:\n' + (report.logLines ?? []).slice(-25).join('\n')) }
-  } else {
-    console.error('[smoke] no result.json written; VS Code tail:\n' + tail.slice(-3_000))
+async function main() {
+  const reload = process.argv.includes('--reload')
+  const runs = installed
+    ? [{ phase: 'installed', resultPath, label: 'installed' }]
+    : reload
+      ? [{ phase: 'setup', resultPath: join(tmp, 'setup.json'), label: 'reload:setup' }, { phase: 'verify', resultPath: join(tmp, 'verify.json'), label: 'reload:verify' }]
+      : [{ phase: undefined, resultPath, label: 'smoke' }]
+  if (reload) console.log('[reload] two VS Code launches share one user-data-dir: setup (leave two sessions open) → verify (cold restore + resume)')
+  const results = []
+  for (const run of runs) {
+    if (run.phase === 'verify') process.env.DSH_SMOKE_SETUP_RESULT = join(tmp, 'setup.json') // the durable truth the previous launch left
+    results.push({ ...run, ...(await launch(run)) })
   }
   if (process.env.DSH_SMOKE_KEEP_TMP) console.log(`[smoke] artifacts kept in ${tmp}`)
   else rmSync(tmp, { recursive: true, force: true })
-  const ok = code === 0 && report?.ok === true
-  console.log(`[Smoke] cmd=node scripts/test-extension.mjs exit=${ok ? 0 : 1}；steps ${report ? `${report.steps.filter((s) => s.ok).length}/${report.steps.length}` : 'n/a'}`)
+  const ok = results.every((r) => r.ok)
+  const summary = results.map((r) => `${r.label} ${r.report ? `${r.report.steps.filter((s) => s.ok).length}/${r.report.steps.length}` : 'n/a'} exit=${r.code}`).join(' · ')
+  console.log(`[Smoke] cmd=node scripts/test-extension.mjs${installed ? ' --installed' : ''}${reload ? ' --reload' : ''} exit=${ok ? 0 : 1}；${summary}`)
   process.exit(ok ? 0 : 1)
-})
+}
+
+main().catch((error) => { console.error('[smoke] launcher failed:', error); process.exit(2) })

@@ -8,8 +8,9 @@ MCP server so the agent can use the editor: diagnostics, open editors, open file
 and **native diff review** of proposed edits (nothing is written until you accept).
 
 Status: **Phases 1–4 complete (MVP, IDE integration, hardening, companion plugin for agent
-questions)** — verified on VS Code 1.151 against DSH 0.3.0-rc.4, with the ACP contract regression
-green on both 0.3.0-rc.3 and 0.3.0-rc.4.
+questions and changed files)** — verified on VS Code 1.151 against DSH 0.3.0-rc.4, with the ACP
+contract regression green on both 0.3.0-rc.3 and 0.3.0-rc.4. UI language follows VS Code's display
+language (English / 简体中文).
 Design, decisions and the phased plan live in [PLAN.md](./PLAN.md); the host↔UI message contract is
 [docs/webview-protocol.md](./docs/webview-protocol.md); help for users is
 [docs/troubleshooting.md](./docs/troubleshooting.md); building/releasing is [docs/packaging.md](./docs/packaging.md).
@@ -37,7 +38,9 @@ npm install
 npm run build            # dist/extension.js + dist/webview.js
 npm test                 # unit tests
 npm run test:integration # ProcessManager + AcpClient against test/integration/fake-agent.mjs
-npm run test:ext         # REAL extension host + REAL dsh (opens VS Code; ~90 s, 23 steps)
+npm run test:ext         # REAL extension host + REAL dsh (opens VS Code; end to end)
+npm run test:reload      # two VS Code launches: sessions persisted by one process resume in the next
+npm run test:installed   # the packaged VSIX (unpacks *.vsix), real ~/.dsh, zh-CN host strings via dshAcp.uiLanguage
 npm run package          # dsh-vscode-acp-<version>.vsix (local install only)
 ```
 
@@ -93,6 +96,7 @@ cards in the chat. Enable it (additive, reversible) with two commands — see
 | `dshAcp.ideMcpPort` | `47321` | Preferred loopback port for the IDE MCP server (random fallback when busy) |
 | `dshAcp.attachOpenFile` / `dshAcp.attachSelection` | `true` | Append `<ide_opened_file>` / `<ide_selection>` to every prompt |
 | `dshAcp.traceProtocol` | `false` | Redacted ACP wire trace in the "DSH (ACP)" output channel; toggling takes effect immediately |
+| `dshAcp.uiLanguage` | `auto` | UI language for chat, banners, tree and quick picks: `auto` follows VS Code's display language (zh* → 简体中文), or force `en` / `zh-CN`; takes effect immediately |
 
 ## Known limits (by design, see PLAN.md §1.3)
 
@@ -102,9 +106,8 @@ cards in the chat. Enable it (additive, reversible) with two commands — see
 - Images are disabled in the `acp` profile (`promptCapabilities.image:false`).
 - `acp` profile has the factory tool stack only (user plugins are not mounted — D-7).
 - Resumed sessions do not replay earlier messages; the transcript stays in `~/.dsh`.
-- Agent questions need the companion plugin (above); without it the composer hint says
-  *questions unavailable*. Changed-file notifications are not available in ACP profiles (the
-  recorder needs a desktop-only service).
+- Agent questions and changed-file notifications need the companion plugin (above); without it the
+  composer hint says *questions unavailable* and no changed-files chip appears.
 - DSH's MCP tool calls time out after 60 s, hence the `DIFF_PENDING` / `getDiffResult` dance for
   slow reviews; asking the runtime to wait longer is an upstream (Phase 4-A) item.
 - The agent decides whether to use `openDiff` (the tool description steers it); DSH's own file

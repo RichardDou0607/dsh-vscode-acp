@@ -10,8 +10,11 @@ npm install
 npm run build      # dist/extension.js (ESM, deps inlined) + dist/webview.js (Preact IIFE)
 npm test           # unit
 npm run test:integration
-npm run test:ext   # real extension host + real dsh (opens VS Code)
-npm run package    # → dsh-vscode-acp-<version>.vsix
+npm run test:ext      # real extension host + real dsh (opens VS Code)
+npm run test:reload   # two VS Code launches: server-side session persistence + resume
+npm run test:installed  # the packaged VSIX itself (unpacked), real ~/.dsh, Chinese host strings
+npm run contract:matrix -- --npx <previous-version>   # ACP contract on several dsh builds
+npm run package       # → dsh-vscode-acp-<version>.vsix
 ```
 
 `npm run package` runs `vsce package --no-dependencies --allow-missing-repository`. Dependencies
@@ -57,8 +60,11 @@ pipeline and `@types/vscode`/`engines.vscode` must match (currently pinned to `^
 
 ## Manual E2E list (things the automated smoke cannot do)
 
-- [ ] **Reload window** with two open sessions: both tabs return, both resume, history is not
-      replayed (expected) and a notice says so.
+- [x] **Reload window** with two open sessions — verified on the real machine (2026-12-19) with the
+      installed VSIX: both tabs return, both resume with the "resumed" notice, history is not
+      replayed. `npm run test:reload` covers the durable half automatically (VS Code's *test* window
+      does not flush extension storage on exit, so the client-side tab registry cannot be asserted
+      across test launches; a real "Reload Window" does flush it).
 - [ ] `dshAcp.command` pointing to a broken path on a machine **without** `dsh` anywhere: first
       activation shows the install banner with both buttons.
 - [ ] Chinese/emoji/very long lines in the composer and in assistant messages.

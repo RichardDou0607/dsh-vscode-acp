@@ -7,7 +7,8 @@
 > **Phase 1 已完成（2026-12-19，分支 `feat/mvp-extension`）**：扩展宿主烟测 8/8 在真实 VS Code 1.151 + dsh 0.3.0-rc.4 上通过（见 §5 Phase 1 末尾的"实施记录"）。
 > **Phase 2 已完成（2026-12-19，分支 `feat/ide-mcp-server`）**：扩展宿主烟测 18/18（Phase 1 的 8 步 + Phase 2 的 10 步），契约回归 21/21（新增 resume-mcp 探针）。关键发现：`session/resume` 必须重传 `mcpServers` 才能重挂 IDE 工具（见 §5 Phase 2 末尾）。
 > **Phase 3 已完成（2026-12-19，分支 `feat/hardening`，tag `v0.1.0`）**：契约矩阵 rc.4/rc.3 双绿，烟测 23/23（含降级矩阵与手动重连），长会话 1k 条 41 ms 渲染；见 §5 Phase 3 末尾。
-> **Phase 4（路线 B）已完成（2026-12-19，分支 `feat/companion-bridge`，tag `v0.2.0`）**：伴随插件 `dsh-vscode-bridge` + 扩展侧 `/bridge` WS 旁路，`ask_user_question` 在真实宿主里往返打通（烟测 27/27，契约新增 `companion` 套件）；`workspace/changes` 转发因记录器依赖桌面 `fs` 服务而推迟；见 §5 Phase 4 末尾与 [docs/companion.md](docs/companion.md)。
+> **Phase 4（路线 B）已完成（2026-12-19，分支 `feat/companion-bridge`，tag `v0.2.0`）**：伴随插件 `dsh-vscode-bridge` + 扩展侧 `/bridge` WS 旁路，`ask_user_question` 在真实宿主里往返打通（烟测 27/27，契约新增 `companion` 套件）；见 §5 Phase 4 末尾与 [docs/companion.md](docs/companion.md)。
+> **收尾三项已完成（2026-12-19，分支 `feat/i18n-changes-reload`，tag `v0.3.0`）**：变更文件转发改为插件内快照 diff（bash 与工具写入都捕获）、UI 中英文（`dshAcp.uiLanguage`，默认跟随 VS Code）、两阶段 reload 测试与安装包（`--installed`）实机验证；见 §5 Phase 4 "收尾记录"。
 
 ---
 
@@ -315,6 +316,14 @@ dsh-vscode-acp/
 - **验证**：探针 `spike/acp-probe-companion.mjs`（隔离 `DSH_HOME` 派生 profile、链接 bundle、bridge 服务端、真实 dsh 提问往返）纳入契约回归（`companion` 套件 3 条不变量）；集成测试 5 条（鉴权/路由/伴随客户端/`apply()` waterfall/未连接 next）；真实宿主烟测新增 4 步（隔离派生 → 伴随回连 → 提问卡片→回答→Agent 继续 → 切回 acp 无伴随），**27/27**；UI `layout_assert` 独立复核 PASS。
 - **有意未做**：`workspace/changes` 转发——记录器 `dsh-workspace-changes` 硬依赖桌面 `fs` 服务，acp 没有；插入该行后实测零事件（已从 bundle 移除，插件保留监听）。隔离验证时还发现并修正了 probe-kit `AgentProcess` 硬编码 `--profile acp` 的问题。
 - **环境变更控制**：全部验证在临时 `DSH_HOME` 完成（凭据目录符号链接、不复制）；装入用户真实 profile 需用户确认后执行（命令见 docs/companion.md）。
+
+**收尾记录（2026-12-19，`feat/i18n-changes-reload`，tag `v0.3.0`，已装入用户真实 VS Code）**
+
+- **变更文件转发（ recorder-free）**：上游解耦不可依赖，改为伴随插件内 `snapshotTree`/`diffSnapshots`（纯函数，单测）——`turn/start` 快照会话 cwd、`turn/end` 再快照求差，转发 `changes{files[{path, display, kind: added|modified|deleted}]}`；磁盘级 diff 所以 bash 写入也能捕获；忽略 node_modules/.git/构建产物，2 万条上限（超限的回合不转发部分结果）。探针 7/7（bash + 文件工具都断言）、契约不变量、烟测步骤（真实宿主里两种写入都上报为 `added`）。
+- **UI 中英文**：宿主 `src/i18n.js`（50 个 key × en/zh-CN，`createT`/`resolveLocale`，`userMessage(e, t)`），controller/extension/errors/树/快速选择全部走 `t()`；新增设置 `dshAcp.uiLanguage`（auto/en/zh-CN，默认跟随 `vscode.env.language`，改动即时生效）；store 的标题派生改为"首条用户消息"判定（不再依赖英文默认标题）。webview 77 个 key × en/zh（子代理），`settings.locale` 随 snapshot 下发；"记住"按 DSH 契约编码为 `intent.remember.*` 标签。单测保证两套 key/占位符一致。
+- **真实窗口 reload**：发现 **VS Code 测试窗口退出时不 flush 扩展存储**（globalState/workspaceState 探针跨启动均为空，workspaceStorage 无 DB）——这是测试框架限制，真实 "Reload Window" 会 flush。因此 `npm run test:reload` 验证可跨进程的持久侧（setup 留两个会话 → 新进程 `session/list` 列出 → resume → 续跑，2/2 + 3/3），客户端标签页注册表的真实窗口复核列入实机人工项。
+- **安装包实机验证** `npm run test:installed`：解包 `*.vsix` 的 `extension/` 作为开发路径（即 `code --install-extension` 部署的同一批文件），`dshAcp.uiLanguage=zh-CN` 切换中文宿主文案，真实 `~/.dsh`（vscode profile + 伴随插件）上 bridge 回连、提问往返（选项中文、回复"你选择了绿色。"）、变更文件上报——**6/6**。VSIX 0.3.0 已安装进用户 VS Code（`code --install-extension --force`）。
+- **未完成（需用户授权）**：通过 Computer Use 在真实 VS Code 窗口做可视化走查（截图确认中文聊天 UI、提问卡、reload 后标签恢复）——对 "Code" 的访问请求超时未获授权，且系统辅助功能/屏幕录制权限未开；按规则未重试。
 
 ---
 
