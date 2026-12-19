@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState }
 import { FROM_HOST, FROM_WEBVIEW, QUESTION_STATUS, RUNTIME_STATE, TAB_STATUS } from '../../src/shared/protocol.js'
 import { UI, activeTab as selectActiveTab, draftOf, initialState, isThoughtCollapsed, isToolExpanded, reducer } from './state.js'
 import { parseSlash } from './slash.js'
+import { I18nContext, normalizeLocale, setLocale, translate } from './i18n/index.js'
 import Banner from './components/Banner.jsx'
 import Tabs from './components/Tabs.jsx'
 import Message from './components/Message.jsx'
@@ -16,19 +17,20 @@ import SessionPicker from './components/SessionPicker.jsx'
 const NEAR_BOTTOM_PX = 80
 const TOAST_MS = 4000
 
-const RUNTIME_LABEL = {
-  [RUNTIME_STATE.UNRESOLVED]: 'Resolving runtime…',
-  [RUNTIME_STATE.STARTING]: 'Starting runtime…',
-  [RUNTIME_STATE.RECONNECTING]: 'Reconnecting…',
-  [RUNTIME_STATE.STOPPED]: 'Runtime stopped',
-  [RUNTIME_STATE.FAILED]: 'Runtime failed',
+/** i18n keys for the composer's runtime chip. */
+const RUNTIME_LABEL_KEY = {
+  [RUNTIME_STATE.UNRESOLVED]: 'runtime.unresolved',
+  [RUNTIME_STATE.STARTING]: 'runtime.starting',
+  [RUNTIME_STATE.RECONNECTING]: 'runtime.reconnecting',
+  [RUNTIME_STATE.STOPPED]: 'runtime.stopped',
+  [RUNTIME_STATE.FAILED]: 'runtime.failed',
 }
 
 /** Non-default stop reasons, shown once the turn is over (`end_turn` is the silent default). */
-const STOP_NOTE = {
-  max_tokens: 'Stopped: the output limit was reached.',
-  refusal: 'The model declined to answer.',
-  cancelled: 'Turn cancelled.',
+const STOP_NOTE_KEY = {
+  max_tokens: 'app.stopMaxTokens',
+  refusal: 'app.stopRefusal',
+  cancelled: 'app.stopCancelled',
 }
 
 /**
@@ -41,6 +43,10 @@ export default function App({ vscode, subscribe }) {
   const [state, dispatch] = useReducer(reducer, undefined, () => restoreDrafts(initialState(), vscode))
   const post = useCallback((msg) => vscode?.postMessage(msg), [vscode])
   const toast = useCallback((level, text) => dispatch({ type: FROM_HOST.TOAST, level, text }), [])
+  // UI language follows `settings.locale` from every snapshot; children read it via I18nContext.
+  const locale = normalizeLocale(state.settings?.locale)
+  setLocale(locale) // module-level copy for callers outside the tree (main.jsx, tests)
+  const t = (key, params) => translate(locale, key, params)
 
   useEffect(() => subscribe((msg) => dispatch({ type: UI.HOST_MESSAGE, msg })), [subscribe])
 
@@ -67,7 +73,8 @@ export default function App({ vscode, subscribe }) {
   const busy = tab?.status === TAB_STATUS.STREAMING || tab?.status === TAB_STATUS.AWAITING_PERMISSION
   const runtime = state.runtime
   // Without a banner the runtime state would be invisible; a chip in the composer covers it.
-  const runtimeLabel = runtime && runtime.state !== RUNTIME_STATE.READY && !runtime.banner ? RUNTIME_LABEL[runtime.state] ?? null : null
+  const runtimeLabelKey = runtime ? RUNTIME_LABEL_KEY[runtime.state] : null
+  const runtimeLabel = runtimeLabelKey && runtime.state !== RUNTIME_STATE.READY && !runtime.banner ? t(runtimeLabelKey) : null
   const remember = permission ? Boolean(state.ui.remember[permission.requestId]) : false
 
   const setDraft = (text) => tabId && dispatch({ type: UI.SET_DRAFT, tabId, text })
@@ -105,7 +112,7 @@ export default function App({ vscode, subscribe }) {
   const applyConfig = (configId, arg) => {
     const option = tab?.config?.options?.find((o) => o.id === configId)
     if (!option) {
-      toast('warn', `This session exposes no ${configId === 'model' ? 'model' : 'reasoning effort'} option.`)
+      toast('warn', t('app.configNone', { name: t(configId === 'model' ? 'config.model' : 'config.effort') }))
       return
     }
     if (!arg) {
@@ -116,7 +123,7 @@ export default function App({ vscode, subscribe }) {
     const hit = option.options?.find((o) => String(o.value).toLowerCase() === q || String(o.name).toLowerCase() === q)
     if (hit) post({ type: FROM_WEBVIEW.SET_CONFIG, tabId, configId, value: hit.value })
     else {
-      toast('warn', `Unknown ${configId === 'model' ? 'model' : 'effort'} "${arg}" — pick one below.`)
+      toast('warn', t('app.configUnknown', { name: t(configId === 'model' ? 'config.model' : 'config.effort'), value: arg }))
       dispatch({ type: UI.REQUEST_PICKER, configId })
     }
   }
@@ -244,9 +251,9 @@ export default function App({ vscode, subscribe }) {
     if (!tab) {
       return (
         <div class="empty">
-          <span>No session yet.</span>
+          <span>{t('app.noSession')}</span>
           <button class="btn btn-primary" onClick={() => post({ type: FROM_WEBVIEW.NEW_SESSION })}>
-            New session
+            {t('app.newSession')}
           </button>
         </div>
       )
@@ -274,11 +281,11 @@ export default function App({ vscode, subscribe }) {
     for (const q of questions) if (!placedQuestions.has(q.requestId)) nodes.push(questionCard(q)) // no / unknown tool item → end
     const note =
       tab.status === TAB_STATUS.ERROR
-        ? { level: 'error', text: tab.error || 'Something went wrong.' }
+        ? { level: 'error', text: tab.error || t('app.errorGeneric') }
         : tab.status === TAB_STATUS.DISCONNECTED
-          ? { level: 'info', text: 'Session disconnected — waiting for the runtime to reconnect.' }
+          ? { level: 'info', text: t('app.disconnected') }
           : tab.status === TAB_STATUS.IDLE && tab.lastStopReason && tab.lastStopReason !== 'end_turn'
-            ? { level: 'info', text: STOP_NOTE[tab.lastStopReason] ?? `Stopped: ${tab.lastStopReason}` }
+            ? { level: 'info', text: STOP_NOTE_KEY[tab.lastStopReason] ? t(STOP_NOTE_KEY[tab.lastStopReason]) : t('app.stopGeneric', { reason: tab.lastStopReason }) }
             : null
     if (note) {
       nodes.push(
@@ -292,10 +299,8 @@ export default function App({ vscode, subscribe }) {
     if (nodes.length === 0) {
       nodes.push(
         <div class="empty" key="empty">
-          <span>Describe a task to get started.</span>
-          <span class="empty-hint">
-            Type <code>/</code> for commands · <code>/resume</code> reopens a previous session
-          </span>
+          <span>{t('app.emptyTitle')}</span>
+          <span class="empty-hint">{t('app.emptyHint')}</span>
         </div>,
       )
     }
@@ -305,6 +310,7 @@ export default function App({ vscode, subscribe }) {
   const closePicker = () => dispatch({ type: UI.SET_SESSION_PICKER, open: false })
 
   return (
+    <I18nContext.Provider value={locale}>
     <div class="app">
       {runtime?.banner && <Banner banner={runtime.banner} onAction={(id) => post({ type: 'bannerAction', id })} />}
       {state.tabs.length > 1 && (
@@ -315,7 +321,7 @@ export default function App({ vscode, subscribe }) {
           onClose={(id) => post({ type: FROM_WEBVIEW.CLOSE_SESSION, tabId: id })}
         />
       )}
-      <div class="stream" data-stream ref={streamRef} role="log" aria-label="Conversation" onScroll={onStreamScroll}>
+      <div class="stream" data-stream ref={streamRef} role="log" aria-label={t('app.streamLabel')} onScroll={onStreamScroll}>
         {streamContent()}
       </div>
       {permission && !inlineFullyVisible && (
@@ -332,10 +338,10 @@ export default function App({ vscode, subscribe }) {
       )}
       {state.toasts.length > 0 && (
         <div class="toasts" aria-live="polite">
-          {state.toasts.map((t) => (
-            <div class="toast" data-level={t.level} key={t.id} role={t.level === 'error' ? 'alert' : 'status'}>
-              <span class="toast-text">{t.text}</span>
-              <button class="toast-close" aria-label="Dismiss" onClick={() => dispatch({ type: UI.TOAST_DISMISS, id: t.id })}>
+          {state.toasts.map((item) => (
+            <div class="toast" data-level={item.level} key={item.id} role={item.level === 'error' ? 'alert' : 'status'}>
+              <span class="toast-text">{item.text}</span>
+              <button class="toast-close" aria-label={t('app.toastDismiss')} onClick={() => dispatch({ type: UI.TOAST_DISMISS, id: item.id })}>
                 ×
               </button>
             </div>
@@ -371,6 +377,7 @@ export default function App({ vscode, subscribe }) {
         />
       )}
     </div>
+    </I18nContext.Provider>
   )
 }
 

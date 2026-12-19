@@ -1,4 +1,8 @@
 import { useEffect, useRef } from 'preact/hooks'
+import { useT } from '../i18n/index.js'
+
+/** Known config ids get a localized label; anything else keeps the host's name. */
+const CONFIG_LABEL_KEY = { model: 'config.model', reasoning_effort: 'config.effort' }
 
 /**
  * Compact themed `<select>` for one `configOption` (`model` / `reasoning_effort`).
@@ -6,6 +10,7 @@ import { useEffect, useRef } from 'preact/hooks'
  * `openNonce` bumps when a `/model` or `/effort` command asks the dropdown to open.
  */
 export default function Picker({ option, value, onPick, openNonce = 0 }) {
+  const t = useT()
   const ref = useRef(null)
 
   useEffect(() => {
@@ -20,6 +25,7 @@ export default function Picker({ option, value, onPick, openNonce = 0 }) {
   }, [openNonce])
 
   if (!option) return null
+  const label = CONFIG_LABEL_KEY[option.id] ? t(CONFIG_LABEL_KEY[option.id]) : option.name
   const options = Array.isArray(option.options) ? option.options : []
   const known = options.some((o) => o.value === value)
   const groups = []
@@ -31,9 +37,9 @@ export default function Picker({ option, value, onPick, openNonce = 0 }) {
   }
 
   return (
-    <label class="picker" title={option.name}>
-      <span class="picker-label">{option.name}</span>
-      <select ref={ref} value={known ? value : ''} onChange={(e) => onPick(e.currentTarget.value)} aria-label={option.name}>
+    <label class="picker" title={label}>
+      <span class="picker-label">{label}</span>
+      <select ref={ref} value={known ? value : ''} onChange={(e) => onPick(e.currentTarget.value)} aria-label={label}>
         {!known && (
           <option value="" disabled>
             {value ?? '—'}

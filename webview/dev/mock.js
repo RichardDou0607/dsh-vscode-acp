@@ -114,7 +114,7 @@
     requestId: 'qq-approval-1',
     callId: 'call-qa',
     status: 'open',
-    intent: { kind: 'approval', approve: 'Approve', reject: 'Reject', remember: { label: "Don't ask again for this session" }, display: { title: 'Run the migration script?' } },
+    intent: { kind: 'approval', approve: 'Approve', reject: 'Reject', remember: { label: "Don't ask again for this session", approve: 'Approve and remember', reject: 'Reject and remember' }, display: { title: 'Run the migration script?' } },
     questions: [
       {
         id: 'q-approve',
@@ -280,9 +280,9 @@
     permissions: [],
     questions: [ANSWERED_QUESTION, EXPIRED_QUESTION, OPEN_QUESTION],
     changedFiles: [
-      { path: `${CWD}/src/bridge/server.js`, display: 'src/bridge/server.js' },
-      { path: `${CWD}/docs/webview-protocol.md`, display: 'docs/webview-protocol.md' },
-      { path: `${CWD}/webview/src/components/QuestionCard.jsx`, display: 'webview/src/components/QuestionCard.jsx' },
+      { path: `${CWD}/src/bridge/server.js`, display: 'src/bridge/server.js', kind: 'modified' },
+      { path: `${CWD}/docs/webview-protocol.md`, display: 'docs/webview-protocol.md', kind: 'added' },
+      { path: `${CWD}/webview/src/components/QuestionCard.jsx`, display: 'webview/src/components/QuestionCard.jsx', kind: 'deleted' },
     ],
     usage: usage(84000),
     config: config('deepseek-chat', 'low'),
@@ -306,7 +306,7 @@
     ],
     permissions: [],
     questions: [APPROVAL_QUESTION],
-    changedFiles: [{ path: `${CWD}/src/bridge/server.js`, display: 'src/bridge/server.js' }],
+    changedFiles: [{ path: `${CWD}/src/bridge/server.js`, display: 'src/bridge/server.js', kind: 'modified' }],
     usage: usage(31000),
     config: config('deepseek-chat', 'high'),
     error: null,
@@ -374,7 +374,7 @@
     { sessionId: 'sess-9a', cwd: CWD, title: 'Why does session/list omit the active session?', open: false },
     { sessionId: 'sess-7c', cwd: '/Users/richard_dou/Projects/other', title: 'Add the IDE MCP server', open: false },
   ]
-  const settings = { permissionMode: 'ask', attachOpenFile: true, attachSelection: true }
+  let settings = { permissionMode: 'ask', attachOpenFile: true, attachSelection: true, locale: 'en' }
 
   // ---------------------------------------------------------------------------
   // Transport
@@ -661,6 +661,14 @@
     runtime = { ...runtime, bridge: BRIDGE_STATES[bridgeIndex] }
     e.currentTarget.textContent = `Bridge: ${runtime.bridge}`
     send({ type: 'runtime', runtime })
+  })
+
+  // Flips the UI language: the host sends `settings.locale` (BCP-47) in every snapshot.
+  $('btn-lang').addEventListener('click', (e) => {
+    const zh = !settings.locale.startsWith('zh')
+    settings = { ...settings, locale: zh ? 'zh-cn' : 'en' }
+    e.currentTarget.textContent = zh ? 'Lang: 中文' : 'Lang: EN'
+    snapshot()
   })
 
   $('btn-log').addEventListener('click', (e) => {

@@ -1,7 +1,11 @@
 import { useState } from 'preact/hooks'
 import { matchCommands, parseSlash } from '../slash.js'
+import { useT } from '../i18n/index.js'
 import UsageBar from './UsageBar.jsx'
 import Picker from './Picker.jsx'
+
+/** Tooltip line prefix per `changedFiles[].kind` (glyph + localized verb). */
+const CHANGE_KIND_KEY = { added: 'changes.added', modified: 'changes.modified', deleted: 'changes.deleted' }
 
 /**
  * Composer: usage bar, changed-files chip, model/effort pickers, textarea (Enter sends,
@@ -25,6 +29,7 @@ export default function Composer({
   onOpenSessions,
   onOpenChanged,
 }) {
+  const t = useT()
   const [slashIndex, setSlashIndex] = useState(0)
   const [dismissedFor, setDismissedFor] = useState(null)
 
@@ -76,26 +81,28 @@ export default function Composer({
   }
 
   const placeholder = disabled
-    ? 'Start a session to chat'
+    ? t('composer.placeholderDisabled')
     : busy
-      ? 'The agent is working… you can keep typing'
-      : 'Ask something… (type / for commands)'
+      ? t('composer.placeholderBusy')
+      : t('composer.placeholder')
   // Companion plugin reachability: only the two degraded states are worth a word.
-  const bridgeHint = bridge === 'disconnected' ? 'questions unavailable' : bridge === 'unavailable' ? 'companion plugin not installed' : null
+  const bridgeHint = bridge === 'disconnected' ? t('bridge.disconnected') : bridge === 'unavailable' ? t('bridge.unavailable') : null
   const files = changedFiles ?? []
+  // One tooltip line per file: "+ added src/a.ts". Unknown kinds get no prefix.
+  const tooltip = files
+    .map((f) => {
+      const key = CHANGE_KIND_KEY[f.kind]
+      return `${key ? `${t(key)} ` : ''}${f.display ?? f.path}`
+    })
+    .join('\n')
 
   return (
     <div class="composer" data-composer>
       <div class="composer-toolbar">
         {tab?.usage ? <UsageBar usage={tab.usage} /> : <span class="spacer" />}
         {files.length > 0 && (
-          <button
-            class="chip chip-changed"
-            data-changed-files={files.length}
-            title={files.map((f) => f.display ?? f.path).join('\n')}
-            onClick={onOpenChanged}
-          >
-            {files.length} file{files.length === 1 ? '' : 's'} changed
+          <button class="chip chip-changed" data-changed-files={files.length} title={tooltip} onClick={onOpenChanged}>
+            {t(files.length === 1 ? 'chip.changedOne' : 'chip.changedMany', { n: files.length })}
           </button>
         )}
         {runtimeLabel && (
@@ -121,17 +128,17 @@ export default function Composer({
         )}
         {disabled ? (
           <button class="btn btn-primary btn-sm" onClick={onNewSession}>
-            New session
+            {t('app.newSession')}
           </button>
         ) : (
-          <button class="btn btn-secondary btn-sm" onClick={onOpenSessions} title="Resume a previous session (/resume)">
-            Resume
+          <button class="btn btn-secondary btn-sm" onClick={onOpenSessions} title={t('composer.resumeTitle')}>
+            {t('composer.resume')}
           </button>
         )}
       </div>
       <div class="composer-input-wrap">
         {commands.length > 0 && (
-          <div class="slash-menu" role="listbox" aria-label="Slash commands">
+          <div class="slash-menu" role="listbox" aria-label={t('app.slashLabel')}>
             {commands.map((c, i) => (
               <button
                 key={c.name}
@@ -150,7 +157,7 @@ export default function Composer({
         )}
         <textarea
           class="composer-input"
-          aria-label="Message"
+          aria-label={t('composer.messageLabel')}
           value={draft}
           rows={2}
           placeholder={placeholder}
@@ -164,19 +171,19 @@ export default function Composer({
       </div>
       <div class="composer-actions">
         {bridgeHint && (
-          <span class="bridge-hint" data-bridge={bridge} title="Companion plugin (questions and changed files)">
+          <span class="bridge-hint" data-bridge={bridge} title={t('bridge.title')}>
             {bridgeHint}
           </span>
         )}
-        <span class="composer-hint">Enter to send · Shift+Enter for newline</span>
+        <span class="composer-hint">{t('composer.hint')}</span>
         {busy ? (
-          <button class="btn btn-stop" onClick={onCancel} title="Stop the current turn (/cancel)">
+          <button class="btn btn-stop" onClick={onCancel} title={t('composer.stopTitle')}>
             <span class="stop-glyph" aria-hidden="true" />
-            Stop
+            {t('composer.stop')}
           </button>
         ) : (
           <button class="btn btn-primary btn-send" disabled={disabled || !draft.trim()} onClick={() => onSubmit(draft)}>
-            Send
+            {t('composer.send')}
             <span class="send-glyph" aria-hidden="true">
               ↵
             </span>

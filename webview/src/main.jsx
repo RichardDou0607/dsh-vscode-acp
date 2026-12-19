@@ -1,5 +1,6 @@
 import { render } from 'preact'
 import { FROM_HOST, FROM_WEBVIEW } from '../../src/shared/protocol.js'
+import { t } from './i18n/index.js'
 import App from './App.jsx'
 
 const HOST_TYPES = new Set(Object.values(FROM_HOST))
@@ -44,7 +45,7 @@ const root = document.getElementById('root')
 const vscode = acquire()
 if (root) {
   if (!vscode) {
-    render(<p class="outside-notice">This page runs inside VS Code.</p>, root)
+    render(<p class="outside-notice">{t('notice.outsideVsCode')}</p>, root)
   } else {
     const subscribe = createHostBus()
     vscode.postMessage({ type: FROM_WEBVIEW.READY })

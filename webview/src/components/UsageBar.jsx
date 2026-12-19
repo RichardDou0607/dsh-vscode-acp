@@ -1,9 +1,12 @@
+import { useT } from '../i18n/index.js'
+
 /**
  * Context usage as a native <progress>: it needs no inline style (the webview CSP
  * has no 'unsafe-inline' for style-src), is accessible, and is recolored per level
  * through --vscode-charts-* variables.
  */
 export default function UsageBar({ usage }) {
+  const t = useT()
   const used = Number(usage?.used)
   const size = Number(usage?.size)
   if (!Number.isFinite(used) || !Number.isFinite(size) || size <= 0) return null
@@ -11,8 +14,8 @@ export default function UsageBar({ usage }) {
   const level = pct >= 90 ? 'critical' : pct >= 70 ? 'warn' : 'ok'
   const percent = `${pct.toFixed(0)}%`
   return (
-    <div class="usage" data-level={level} title={`Context usage ${percent} (${used.toLocaleString()} of ${size.toLocaleString()})`}>
-      <progress class="usage-bar" max={100} value={pct} aria-label="Context usage" />
+    <div class="usage" data-level={level} title={t('usage.title', { percent, used: used.toLocaleString(), size: size.toLocaleString() })}>
+      <progress class="usage-bar" max={100} value={pct} aria-label={t('usage.label')} />
       <span class="usage-text">
         {percent} · {compact(used)}/{compact(size)}
       </span>
