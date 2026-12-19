@@ -3,6 +3,7 @@
 > 状态：草案 v1 · 2026-12-16
 > 依据：官方 [`@deepseek-ai/dsh-acp` README（仓库 HEAD）](https://github.com/deepseek-ai/deepseek-harness/blob/HEAD/packages/acp/acp/README.md)、[`@agentclientprotocol/sdk`](https://github.com/agentclientprotocol/typescript-sdk) 2.15.0、本机 DSH 0.3.0-rc.3 内核探查、Claude Code VS Code 扩展官方文档与**已完成的**逆向报告 [`../research/claude-code-vscode-ide-protocol.md`](../research/claude-code-vscode-ide-protocol.md)（其 §I 的启示已吸收为 D-11～D-13 与 §9.1）。
 > **Phase 0 已完成（2026-12-16）**：所有【spike 验证】均已变成结论，见 [`spike/REPORT.md`](spike/REPORT.md)；本文已据此修订（D-5 / D-6 改写，新增 D-14～D-17，新增待拍板项 D-7）。
+> **2026-12-19 在 dsh 0.3.0-rc.4 复验通过：契约零变化**（REPORT §0）。规则：**每次 DSH 升级先跑 `npm run contract`**（探针 + 不变量断言 + 与上一版本 fixture 的形状差异），再信任何新版本。
 
 ---
 
@@ -201,6 +202,8 @@ dsh-vscode-acp/
 
 **产出**：`spike/acp-probe.mjs`（full，20 步）、`spike/acp-probe-edge.mjs`（edge，6 步）、`spike/acp-probe-patch-mcp.mjs`（patch-mcp，9 步）、`spike/lib/probe-kit.mjs`、脱敏 fixtures `spike/fixtures/*.json`（Phase 3 契约测试直接回放）。
 
+**rc.4 复验（2026-12-19）**：三探针在 `0.3.0-rc.4` 上 20/20 · 6/6 · 9/9，exit 0；与 rc.3 fixture 逐键对照无协议差异。`scripts/contract.mjs` 把结论固化为 20 条不变量断言，`npm run contract` 以后是升级后的第一件事。
+
 **烟测**（已跑）：`[Smoke] cmd=node spike/acp-probe.mjs exit=0；20/20` · `[Smoke] cmd=node spike/acp-probe-edge.mjs exit=0；6/6` · `[Smoke] cmd=node spike/acp-probe-patch-mcp.mjs exit=0；9/9`。
 
 **遗留**：用户插件进不了 `acp` profile → §10 D-7 **已拍板：暂不派生 profile，VS Code 里的 Agent 先用出厂工具栈**；以后要做时执行 `dsh --profile vscode --from-default-profile acp` + `dsh plugin --profile vscode add <bundle>`，扩展改启动 `--profile vscode` 即可（RuntimeResolver 已为此预留"profile 名"设置项）。
@@ -222,7 +225,7 @@ dsh-vscode-acp/
 **验收标准**
 - 新建会话 → 提问 → 看到消息 + ≥1 个工具卡片 → 审批卡片 → 允许 → 工具结果 → `end_turn`。
 - `Stop` 能取消在途 prompt；取消后可继续发消息。
-- 切换 `model` / `reasoning_effort` 后下一步生效（从配置更新通知确认）。
+- 切换 `model` / `reasoning_effort` 后下一步生效（从 `set_config_option` **响应**带回的 `configOptions` 确认；rc.4 实测切换后没有 `session/update` 通知）。
 - 关闭并重开 VS Code：会话标签页恢复；`session/list` 列出历史；恢复的会话可继续对话。
 - 杀掉 `dsh` 子进程：面板显示"运行时已断开，正在重连（第 n 次）"，重启后自动 `session/resume`。
 - `dsh` 不在 PATH 且未配置：首次激活给出引导（含"去桌面端安装 dsh 命令"与"使用 npx 固定版本"两个按钮）。
@@ -278,7 +281,7 @@ dsh-vscode-acp/
 | --- | --- | --- |
 | 单元 | 协议适配（fixtures 回放）、reducer、PermissionPolicy 幂等、RuntimeResolver、patch 生成、路径校验 | `node --test` |
 | 集成 | 假 ACP agent（`test/integration/fake-agent.mjs`）测 ProcessManager：退出重连退避、stdout 污染隔离、stdin EOF 收尾 | `node --test` + 子进程 |
-| 契约 | 对固定 `dsh` 版本跑 `spike/acp-probe` 的断言版；本机执行（需 `DEEPSEEK_API_KEY`），CI 可选 | `node:test` + 真实 dsh |
+| 契约 | `npm run contract`：三探针 + 不变量断言 + 版本间形状差异；**本机、每次 DSH 升级后必跑**（用 `~/.dsh` 凭据，CI 可选） | `scripts/contract.mjs` + 真实 dsh |
 | UI | webview 开发页 mock 消息 → `layout_audit` + `layout_assert`（滚动、卡片在视口内、无溢出） | dsh-layout-guard |
 | 端到端 | 每阶段烟测 + 手动清单 | F5 / VSIX |
 
@@ -290,7 +293,7 @@ dsh-vscode-acp/
 
 | 风险 | 概率/影响 | 缓解 |
 | --- | --- | --- |
-| `dsh-acp` 仍是 `0.0.1-rc.1`，automation-only，方法可能变 | 高/中 | D-3 特性探测；契约测试；固定版本区间；不满足时横幅而非崩溃 |
+| `dsh-acp` 仍是 `0.0.1-rc.1`，automation-only，方法可能变 | 高/中 | D-3 特性探测；**每次 DSH 升级先跑 `npm run contract`**；固定版本区间；不满足时横幅而非崩溃 |
 | 没有 token 级流式 → 体感"卡" | 确定/中 | 工作中指示器 + 思考/工具更新；向官方提 issue |
 | `acp` profile 不带用户插件 → Agent 能力弱于桌面端 | 确定/高 | **已验证 `--patch` 不行**（`importFailure`）；解法是派生专用 profile（§10 D-7，待拍板）；不做则只有出厂工具栈（bash / fs / web / skill / subagent / todo / goal / workflow） |
 | 网络在沙箱里静默挂起（无超时 `curl` 60 s 后转后台任务，整轮 86 s） | 确定/中 | 工具卡片显示"仍在运行 / 已转后台"并可停止；提示 Agent 加超时（系统提示层面不在 ACP 手里，只能在 UI 兜底） |

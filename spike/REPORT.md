@@ -6,6 +6,13 @@
 - 证据：`spike/fixtures/acp-probe-{full,edge,patch-mcp}-0.3.0-rc.3.json`（脱敏）；原始报文在 `spike/fixtures/raw/`（gitignored）
 - 三次运行退出码均为 0；**stdout 零非 JSON 行**（三个子进程均干净），stdin EOF 后 15–72 ms 内 exit 0
 
+## 0. 复验记录（每次 DSH 升级必跑 `npm run contract`）
+
+| 日期 | dsh | 探针 | 契约 | 备注 |
+| --- | --- | --- | --- | --- |
+| 2026-12-16 | 0.3.0-rc.3 | full 20/20 · edge 6/6 · patch-mcp 9/9 | 基线 | §1 的结论全部来自此版本 |
+| 2026-12-19 | 0.3.0-rc.4 | full 20/20 · edge 6/6 · patch-mcp 9/9，三次 exit 0 | **零变化** | 与 rc.3 fixture 逐键对照：`agentInfo` / `protocolVersion` / `sessionCapabilities` / `promptCapabilities` / `mcpCapabilities`、`session/new` 的 `configOptions`、五种 `session/update` 的键、审批选项（仅 `allow_once`/`reject_once`）、单写者错误文案、`--patch` 组合层生效但运行时被覆盖、MCP 2.5.0 握手 + `mcp__probe-ide__ping`、`set_title` -32601 —— 全部一致。`--dump-config` 从 106 行变 401 行只是输出更详细，`--patch` 仍能定位 `agent-default-model`。新增可观测事实：**`session/set_config_option` 的响应 `result.configOptions` 已是刷新后的值，且切换后没有 `session/update` 通知** → 扩展以响应作为生效确认。`scripts/contract.mjs` 把 §1 的不变量写成断言并打印与上一版本 fixture 的形状差异 |
+
 ## 1. 结论一览（PLAN.md 里的【spike 验证】逐条落地）
 
 | 问题 | 结论 | 证据 |
@@ -45,6 +52,7 @@
 9. **工具卡片按 `title` 映射图标**（`kind` 恒为 `other`）；MCP 工具的 `title` 形如 `mcp__<server>__<tool>`。
 10. **长任务 UX**：工具 60 s 未完会被转后台任务（content 里有标记），卡片要能显示"仍在运行"并提供停止。
 11. **图片在 acp profile 不可用**（`promptCapabilities.image:false`）——Phase 2 的贴图功能降级为"仅文本 + resource_link"。
+12. **配置切换的确认信号是响应而非通知**（rc.4 复验补充）：`set_config_option` 的 `result.configOptions` 已反映新值，之后没有 `session/update`；扩展用它刷新选择器的 `currentValue`。
 
 ## 3. 仍未解决 / 需要你决定
 

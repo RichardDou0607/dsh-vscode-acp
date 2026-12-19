@@ -10,6 +10,8 @@
   },
   "scripts": {
     "spike": "node spike/acp-probe.mjs",
+    "spike:all": "node spike/acp-probe.mjs && node spike/acp-probe-edge.mjs && node spike/acp-probe-patch-mcp.mjs",
+    "contract": "node scripts/contract.mjs",
     "test": "node --test"
   },
   "dependencies": {
