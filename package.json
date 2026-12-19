@@ -1,7 +1,7 @@
 {
   "name": "dsh-vscode-acp",
   "displayName": "DSH for VS Code (ACP)",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "type": "module",
   "description": "Native VS Code chat extension that drives DeepSeek Harness through the official ACP profile (dsh --profile acp).",
@@ -109,34 +109,19 @@
     "menus": {
       "view/title": [
         {
-          "command": "dshAcp.newSession",
+          "command": "dshAcp.stop",
           "when": "view == dshAcp.chat",
           "group": "navigation@1"
         },
         {
-          "command": "dshAcp.resumeSession",
+          "command": "dshAcp.showLogs",
           "when": "view == dshAcp.chat",
           "group": "navigation@2"
         },
         {
-          "command": "dshAcp.reviewChanges",
-          "when": "view == dshAcp.chat",
-          "group": "navigation@3"
-        },
-        {
-          "command": "dshAcp.stop",
-          "when": "view == dshAcp.chat",
-          "group": "navigation@4"
-        },
-        {
-          "command": "dshAcp.showLogs",
-          "when": "view == dshAcp.chat",
-          "group": "navigation@5"
-        },
-        {
           "command": "dshAcp.reconnect",
           "when": "view == dshAcp.chat",
-          "group": "navigation@6"
+          "group": "navigation@3"
         }
       ]
     },

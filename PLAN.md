@@ -305,7 +305,7 @@ dsh-vscode-acp/
 - **反馈 1 先输入才能改模型**：会话原本在首条消息时才 `session/new`，选择器无 options。改为 `newSession()` 立即 `#ensureSession(tabId)`（幂等、并发安全；失败在标签页上提示，下条消息重试）；`sendPrompt` 复用同一函数。烟测新增"新建标签页 → 305 ms 内 sessionId 与 model/effort options 就绪"。
 - **反馈 2 换文件夹后历史消失**：标签注册表按工作区存是合理的（打开的标签属于该工作区），但 `session/list` 按当前 cwd 过滤且作用域不可靠（实测显式 cwd 也可能返回 0）。改为扩展侧**全局会话索引**（globalState `dshAcp.sessionIndex`：id → cwd/title/updatedAt），在创建、恢复、标题派生、重连恢复时记录；历史列表 = 打开标签 ∪ 索引（所有文件夹）∪ 运行时列表，每条带 `folder`，按 updatedAt 排序；`resumeSession` 优先用会话自己的 cwd，所以跨文件夹恢复后 Agent 仍在原目录工作。烟测新增"每个条目带 folder 且跨 controller 重启保留"。
 - **反馈 3 默认右侧辅助栏**：VS Code 清单 schema 支持 `viewsContainers.secondarySidebar`（需 ≥1.101，已提升 engines 与 @types）。容器换新 id `dsh-chat`，避免旧位置记忆把它留在主侧栏。
-- **反馈 4 不要分两部分**：移除 Sessions 树视图、`viewsWelcome`、`openSession` 命令与相关菜单；视图只剩 `dshAcp.chat`；`resumeSession` 快速选择改为读全局索引（按文件夹分组/描述）。webview 顶部加 header：左=打开的会话标签，右=「新会话」「历史」按钮，历史按钮打开全局会话选择器（见协议文档 "Layout contract"）。
+- **反馈 4 不要分两部分**：移除 Sessions 树视图、`viewsWelcome`、`openSession` 命令与相关菜单；视图只剩 `dshAcp.chat`；`resumeSession` 快速选择改为读全局索引（按文件夹分组/描述）。webview 顶部加 header，历史按钮打开全局会话选择器（见协议文档 "Layout contract"）。**二次修正（用户反馈"顶部 UI 严重重叠"）**：实机用辅助功能坐标量到 4 个标签时第 3、4 个宽度为 0、前两个紧贴按钮——多标签平铺在 ~390px 的辅助栏里不成立；header 改为紧凑单行：`[DSH] [当前会话标题 ▾] … [+ 新建] [历史]`，打开的会话进选择器的"已打开"分组；原生视图工具栏从 6 个按钮减到 3 个（停止/日志/重连）。
 - **反馈 5 DSH 原生风格**：从桌面端 `dsh-client-ui-theme/src/styles/design-platform.css` 解析出明/暗各 240 个 `--dsw-*` token 的最终值（只取值，不复制样式表）存为 `docs/dsh-theme-tokens.json`；品牌字体 Montserrat（SIL OFL）连同许可证提取到 `webview/fonts/`。webview 按 VS Code 主题种类映射 token 重绘（子代理执行）。
 - **测试基础设施修正**：测试窗口改为预置独立的 `dshAcp.ideMcpPort=47399`——用户自己的 VS Code 实例（启动即激活扩展）会占用首选端口 47321，之前的宿主重启断言因此误报；另外修正了 `sendPrompt` 先 await 会话创建后出现的"回合尚未开始即被判结束"的测试竞态。烟测 **29/29**。
 

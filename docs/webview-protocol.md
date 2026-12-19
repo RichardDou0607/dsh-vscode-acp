@@ -50,10 +50,13 @@ by item ids so a `patch` does not reset them.
 
 ## Layout contract (feedback 2026-12-19)
 
-The view is a single chat surface (no session tree above it). A slim **header** sits at the top:
-open-session tabs on the left, and on the right a **new session** (+) and a **history** (clock)
-button that opens the session picker fed by `sessions` (grouped by `folder`, most recent first).
-The composer no longer carries a "resume" button.
+The view is a single chat surface (no session tree above it). A slim 40 px **header** sits at the
+top — one compact row that must fit a ~260–420 px wide sidebar: `[DSH wordmark] [current session
+title ▾] … [+ new session] [history]`. The title is a ghost button that opens the **session
+picker**; open sessions are listed there (group "已打开 / Open sessions", switch via `setActiveTab`,
+close via `closeSession`), followed by the history grouped by `folder` (most recent first). No tab
+strip: tabs never render as chips. The composer carries no "resume" button; the native view toolbar
+only contributes stop / logs / reconnect.
 
 ## Shapes
 
