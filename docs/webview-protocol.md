@@ -74,7 +74,7 @@ tab = {
   items: item[],
   permissions: permission[],     // pending approvals (1 at a time in practice)
   questions: question[],          // agent questions forwarded by the companion plugin (Phase 4); 1 open at a time in practice
-  changedFiles: { path: string, display: string }[],  // latest workspace/changes summary for this session (last wins)
+  changedFiles: { path: string, display: string, kind: 'added' | 'modified' | 'deleted' }[],  // files the last turn changed on disk (companion snapshot diff; last wins)
   usage: { used: number, size: number },
   config: { options: configOption[], model: string, effort: string },  // current values
   error: null | string,          // human-readable, already localized by host
@@ -127,7 +127,8 @@ configOption = { id: 'model' | 'reasoning_effort', name, currentValue,
 
 sessions = [{ sessionId, cwd, title, open: boolean }]   // open = already in a tab
 
-settings = { permissionMode: 'ask' | 'allowSameKind', attachOpenFile: boolean, attachSelection: boolean }
+settings = { locale: string, permissionMode: 'ask' | 'allowSameKind' | 'auto', attachOpenFile: boolean, attachSelection: boolean }
+// locale: VS Code display language (BCP-47); the UI treats zh* as Chinese, anything else as English.
 ```
 
 ## ids and ordering

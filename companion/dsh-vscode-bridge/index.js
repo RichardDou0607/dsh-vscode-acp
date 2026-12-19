@@ -8,8 +8,11 @@
  * WebSocket and resolves with the user's answers. When the extension is NOT connected it calls
  * `next()`, so a plain `dsh --profile vscode` behaves exactly like `acp`.
  *
- * It also forwards `workspace/changes` session events (file lists the recorder announces per turn)
- * so the extension can show what the agent changed.
+ * It also tells the extension which files a turn changed. DSH's own recorder
+ * (`@deepseek-ai/dsh-workspace-changes`) hard-depends on the desktop-only `fs` service, so the plugin
+ * does what that recorder does at its core: snapshots the session's working directory at `turn/start`,
+ * snapshots again at `turn/end`, and forwards the difference (added / modified / deleted). Bash writes
+ * and file-tool edits are both caught because the diff is taken on disk, not on tool events.
  *
  * Connection: the extension listens for WebSocket upgrades on its IDE MCP HTTP server and hands the
  * URL + token to this process through the environment (DSH_VSCODE_BRIDGE_URL / DSH_VSCODE_BRIDGE_TOKEN).
@@ -17,6 +20,56 @@
  *
  * Zero dependencies: Node ≥ 22 global WebSocket. Never writes to stdout (ACP transport lives there).
  */
+import { readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+
+// ───────────────────────────── change detection (pure, exported for tests) ─────────────────────────────
+
+/** Directories/files never walked or diffed (vendored output, VCS internals, OS noise). */
+export const DEFAULT_IGNORE = new Set(['node_modules', '.git', '.hg', '.svn', 'dist', 'build', 'out', 'target', '.cache', '.next', '.turbo', '__pycache__', '.DS_Store', '.vscode-test'])
+export const DEFAULT_MAX_ENTRIES = 20_000
+
+/**
+ * Flat map of `relative path → { size, mtimeMs }` under `root`. Symlinked directories are not
+ * followed; `truncated` is set when `maxEntries` capped the walk (callers then skip the diff).
+ * @param {string} root
+ * @param {{ ignore?: Set<string>, maxEntries?: number }} [options]
+ */
+export function snapshotTree(root, { ignore = DEFAULT_IGNORE, maxEntries = DEFAULT_MAX_ENTRIES } = {}) {
+  /** @type {Map<string, { size: number, mtimeMs: number }>} */
+  const files = new Map()
+  let truncated = false
+  const walk = (dir, rel) => {
+    if (files.size >= maxEntries) { truncated = true; return }
+    let entries
+    try { entries = readdirSync(dir, { withFileTypes: true }) } catch { return }
+    for (const entry of entries) {
+      if (files.size >= maxEntries) { truncated = true; return }
+      if (ignore.has(entry.name)) continue
+      const abs = join(dir, entry.name)
+      const path = rel ? `${rel}/${entry.name}` : entry.name
+      if (entry.isDirectory()) { if (!entry.isSymbolicLink()) walk(abs, path) }
+      else if (entry.isFile()) {
+        try { const st = statSync(abs); files.set(path, { size: st.size, mtimeMs: Math.floor(st.mtimeMs) }) } catch { /* vanished between readdir and stat */ }
+      }
+    }
+  }
+  walk(root, '')
+  return { files, truncated }
+}
+
+/** Difference between two snapshots: added / modified (size or mtime) / deleted, sorted by path. */
+export function diffSnapshots(before, after) {
+  const files = []
+  for (const [path, meta] of after.files) {
+    const prev = before.files.get(path)
+    if (!prev) files.push({ path, display: path, kind: 'added' })
+    else if (prev.size !== meta.size || prev.mtimeMs !== meta.mtimeMs) files.push({ path, display: path, kind: 'modified' })
+  }
+  for (const path of before.files.keys()) if (!after.files.has(path)) files.push({ path, display: path, kind: 'deleted' })
+  files.sort((a, b) => a.path.localeCompare(b.path))
+  return { files, truncated: Boolean(before.truncated || after.truncated) }
+}
 
 export const name = 'vscode-bridge'
 /** Every service is optional: the plugin stays inert where a capability is not composed. */
@@ -172,11 +225,36 @@ export function apply(ctx, rawConfig = {}) {
     return { answers }
   })
 
-  // `workspace/changes` is announced per Session; the recorder keeps the file list per event seq.
+  // ── changed files: snapshot the session cwd at turn/start, diff at turn/end (recorder-free) ──
+  const workingDirectory = typeof ctx.get === 'function' ? ctx.get('workingDirectory') : undefined
+  const cwdOf = (session) => {
+    try { const dir = workingDirectory?.get?.(session); if (typeof dir === 'string' && dir) return dir } catch { /* fall through */ }
+    return session?.header?.cwd ?? session?.cwd ?? process.cwd()
+  }
+  /** @type {Map<string, { before: ReturnType<typeof snapshotTree>, cwd: string }>} */
+  const turns = new Map()
+
+  // (A `workspace/changes` recorder event, when a profile composes one, wins over our diff below.)
   ctx.on('session/event', (session, event) => {
     debugLog(`session/event ${event?.type ?? '?'} seq=${event?.seq ?? '?'}`)
+    const sessionId = session?.header?.id ?? session?.id ?? null
+    if (event?.type === 'turn/start') {
+      if (!client.connected || !sessionId) return
+      const cwd = cwdOf(session)
+      turns.set(sessionId, { before: snapshotTree(cwd), cwd })
+      return
+    }
+    if (event?.type === 'turn/end') {
+      const open = sessionId ? turns.get(sessionId) : undefined
+      if (!open) return
+      turns.delete(sessionId)
+      if (!client.connected) return
+      const diff = diffSnapshots(open.before, snapshotTree(open.cwd))
+      debugLog(`turn/end session ${String(sessionId).slice(0, 8)} changed=${diff.files.length} truncated=${diff.truncated}`)
+      if (!diff.truncated && diff.files.length) client.changes(sessionId, event.seq, diff.files)
+      return
+    }
     if (event?.type !== 'workspace/changes' || !client.connected) return
-    const sessionId = session?.header?.id ?? session?.id
     try {
       const summary = workspaceChanges && typeof workspaceChanges.summary === 'function' ? workspaceChanges.summary(sessionId, event.seq) : undefined
       debugLog(`workspace/changes seq=${event.seq} summary=${summary ? `${summary.files?.length ?? 0} file(s)` : 'undefined'}`)

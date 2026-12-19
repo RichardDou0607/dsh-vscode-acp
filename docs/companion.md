@@ -18,11 +18,13 @@ VS Code extension ─── ACP (stdio) ─────────────�
 - The agent can call `ask_user_question`; the question appears as a **card** in the chat (options,
   multi-select, free text, approval / plan-review intents) and the agent waits for your answer.
 - Timed asks: if the runtime's wait ends first, the card turns into an "expired" note; nothing hangs.
+- **Changed files**: after each turn the composer shows "N file(s) changed" (added / modified /
+  deleted in the tooltip; click opens the first one). The plugin diffs the working directory on disk
+  between `turn/start` and `turn/end`, so bash writes count too — no desktop-only recorder needed.
 - Without the plugin nothing changes: the extension shows *questions unavailable* in the composer
   hint and the runtime behaves exactly like `acp`.
-
-Not included: changed-files notifications (the desktop recorder needs a service the `acp` profile
-lacks — see the plugin README).
+- UI language follows VS Code's display language (Chinese for `zh*`, English otherwise), in the
+  chat, the banners and the tree/quick-picks alike.
 
 ## Enable it (additive, reversible)
 
@@ -52,8 +54,11 @@ and sessions are never modified.
 
 ```sh
 npm run contract          # includes the `companion` probe: derives an isolated profile, asks a
-                          # question, answers it over the bridge, asserts the agent continued
-npm run test:ext          # real VS Code: same flow inside the extension host (27 steps)
+                          # question, answers it over the bridge, asserts the agent continued, and
+                          # asserts files written by bash AND by the file tool are reported as changes
+npm run test:ext          # real VS Code: same flow inside the extension host, end to end
+npm run test:reload       # two real VS Code launches, one user-data-dir: sessions persisted by the
+                          # first process are listed, resumed and continued by the second
 ```
 
 Both derive their profile under a temporary `DSH_HOME` (credentials are symlinked, never copied)

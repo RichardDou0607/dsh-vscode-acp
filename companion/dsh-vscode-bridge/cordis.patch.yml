@@ -3,8 +3,8 @@
 # but not the model-facing tool row; without it the agent can never ask, so the bridge would have
 # nothing to forward. The `workspace-changes` recorder is NOT composed here: it hard-depends on the
 # desktop-only `fs` service, which `acp` lacks (verified 2026-12-19: with the row inserted, no
-# `workspace/changes` event is ever announced). The plugin keeps its `session/event` listener, so a
-# future profile that composes the recorder gets change forwarding for free.
+# `workspace/changes` event is ever announced). Changed files are instead derived by the plugin from a
+# turn/start → turn/end disk snapshot diff (see index.js).
 # Install into a profile derived from `acp` (see docs/companion.md):
 #   dsh --profile vscode --from-default-profile acp
 #   dsh plugin --profile vscode add <path-to-this-directory>

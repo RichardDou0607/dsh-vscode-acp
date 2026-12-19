@@ -103,12 +103,21 @@ async function run() {
       const ask = updates.filter((u) => u.kind === 'tool_call' && /ask_user_question/i.test(u.title))
       const done = updates.filter((u) => u.kind === 'tool_call_update').some((u) => u.status === 'completed')
       const reply = updates.filter((u) => u.kind === 'agent_message_chunk').map((u) => u.preview).join(' ')
-      return { requestId: q.requestId, question: item.question, options: (item.options ?? []).map((o) => o.label), selected: green.label, askToolCalls: ask.length, toolUpdatesCompleted: done, replyMentionsAnswer: new RegExp(green.label, 'i').test(reply), stopReason: result.stopReason, reply: sanitize(reply.slice(0, 120)) }
+      // The model may answer in the user's language ("绿色" for Green): accept either form.
+      const ZH = { Red: '红', Green: '绿', Blue: '蓝' }
+      const mentions = new RegExp(`${[green.label, ZH[green.label] ?? ''].filter(Boolean).join('|')}`, 'i').test(reply)
+      return { requestId: q.requestId, question: item.question, options: (item.options ?? []).map((o) => o.label), selected: green.label, askToolCalls: ask.length, toolUpdatesCompleted: done, replyMentionsAnswer: mentions, stopReason: result.stopReason, reply: sanitize(reply.slice(0, 120)) }
     }).then((r) => { if (r.ok) annotate(report, r.value) })
 
-    // `workspace/changes` forwarding is intentionally NOT asserted: the recorder is desktop-only
-    // (hard dependency on the `fs` service that `acp` lacks). See companion/dsh-vscode-bridge/cordis.patch.yml.
-    report.changesForwarding = 'deferred: workspace-changes recorder not composable in acp (needs desktop fs service)'
+    await step('files written during a turn (bash AND file tool) → changes forwarded at turn/end', async () => {
+      const r = await request(a, methods.agent.session.prompt, { sessionId, prompt: [{ type: 'text', text: '先用 bash 在当前工作区创建 bash-made.txt（内容 hello），再用你的文件写入工具创建 tool-made.txt（内容 world），最后只回复 done。' }] }, PROMPT_TIMEOUT_MS)
+      await until(() => received.changes.length > 0, 15_000)
+      const last = received.changes.at(-1)
+      const names = last.files.map((f) => `${f.kind}:${f.display ?? f.path}`)
+      if (!last.files.some((f) => /bash-made\.txt/.test(f.path))) throw new Error(`bash-made.txt not in changes: ${names.join(', ')}`)
+      if (!last.files.some((f) => /tool-made\.txt/.test(f.path))) throw new Error(`tool-made.txt not in changes: ${names.join(', ')}`)
+      return { stopReason: r.stopReason, changesMessages: received.changes.length, files: names }
+    }).then((r) => { if (r.ok) annotate(report, r.value) })
 
     await step('session/close', () => request(a, methods.agent.session.close, { sessionId }))
   } finally {

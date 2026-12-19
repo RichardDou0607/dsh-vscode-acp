@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { WebSocket } from 'ws'
+import { mkdtempSync, writeFileSync, rmSync, unlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { attachBridgeServer } from '../../src/bridge/server.js'
 import { startIdeMcpServer } from '../../src/ide-mcp/server.js'
 import { createLogger } from '../../src/log.js'
@@ -189,5 +192,42 @@ test('companion apply(): inert without the environment; next() is used while the
     process.env.DSH_VSCODE_BRIDGE_URL = prevUrl; process.env.DSH_VSCODE_BRIDGE_TOKEN = prevToken
     if (prevUrl === undefined) delete process.env.DSH_VSCODE_BRIDGE_URL
     if (prevToken === undefined) delete process.env.DSH_VSCODE_BRIDGE_TOKEN
+  }
+})
+
+test('companion apply(): files written during a turn are forwarded as changes at turn/end (added / modified / deleted)', async () => {
+  const f = await fixture()
+  const prevUrl = process.env.DSH_VSCODE_BRIDGE_URL, prevToken = process.env.DSH_VSCODE_BRIDGE_TOKEN
+  process.env.DSH_VSCODE_BRIDGE_URL = f.bridge.url
+  process.env.DSH_VSCODE_BRIDGE_TOKEN = 'tok-1'
+  const cwd = mkdtempSync(join(tmpdir(), 'bridge-turn-'))
+  writeFileSync(join(cwd, 'existing.txt'), 'v1')
+  const ctx = fakeCtx({})
+  try {
+    apply(ctx, {})
+    const onEvent = ctx.handlers.get('session/event')
+    await waitFor(() => f.bridge.connected, 5_000, 'plugin connected')
+    const session = { header: { id: 'sess-turn', cwd }, id: 'sess-turn' }
+    onEvent(session, { type: 'turn/start', seq: 100, data: { turn: 1 } })
+    writeFileSync(join(cwd, 'new.txt'), 'created by bash or a tool')
+    writeFileSync(join(cwd, 'existing.txt'), 'v2 with more content')
+    unlinkSync(join(cwd, 'existing.txt')) // modified then deleted within the turn → net effect: deleted
+    onEvent(session, { type: 'turn/end', seq: 101, data: { turn: 1 } })
+    await waitFor(() => f.received.changes.length === 1, 3_000, 'changes forwarded')
+    assert.equal(f.received.changes[0].sessionId, 'sess-turn')
+    assert.equal(f.received.changes[0].seq, 101)
+    assert.deepEqual(f.received.changes[0].files.map((x) => [x.path, x.kind]), [['existing.txt', 'deleted'], ['new.txt', 'added']])
+    // A turn with no changes forwards nothing; a turn/end without a start is ignored.
+    onEvent(session, { type: 'turn/start', seq: 102, data: { turn: 2 } })
+    onEvent(session, { type: 'turn/end', seq: 103, data: { turn: 2 } })
+    onEvent(session, { type: 'turn/end', seq: 104, data: { turn: 3 } })
+    await new Promise((r) => setTimeout(r, 100))
+    assert.equal(f.received.changes.length, 1)
+  } finally {
+    process.env.DSH_VSCODE_BRIDGE_URL = prevUrl; process.env.DSH_VSCODE_BRIDGE_TOKEN = prevToken
+    if (prevUrl === undefined) delete process.env.DSH_VSCODE_BRIDGE_URL
+    if (prevToken === undefined) delete process.env.DSH_VSCODE_BRIDGE_TOKEN
+    rmSync(cwd, { recursive: true, force: true })
+    await f.close()
   }
 })

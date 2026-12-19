@@ -275,7 +275,7 @@ test('questions: a turn ending with an open question expires it (no dangling car
 test('changedFiles (Phase 4): last summary wins and keeps display names', () => {
   let tab = createTab({ tabId: 'T', cwd: '/w' })
   tab = setChangedFiles(tab, { seq: 10, files: [{ path: '/w/a.ts', display: 'a.ts' }, { path: '/w/b.ts' }] })
-  assert.deepEqual(tab.changedFiles, [{ path: '/w/a.ts', display: 'a.ts' }, { path: '/w/b.ts', display: '/w/b.ts' }])
+  assert.deepEqual(tab.changedFiles, [{ path: '/w/a.ts', display: 'a.ts', kind: 'modified' }, { path: '/w/b.ts', display: '/w/b.ts', kind: 'modified' }])
   tab = setChangedFiles(tab, { seq: 11, files: [{ path: '/w/c.ts', display: 'c.ts' }] })
   assert.equal(tab.changedFiles.length, 1)
 })

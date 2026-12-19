@@ -64,7 +64,9 @@ export function setUserMessage(tab, text) {
   const clean = String(text ?? '').trim()
   if (!clean) return tab
   const items = [...tab.items, { kind: 'user', id: nextId('u'), text: clean }]
-  const titled = tab.title === DEFAULT_TITLE ? setTitle(tab, clean.replace(/\s+/g, ' ')) : tab
+  // The first user message names the tab (D-16) — "first" means no items yet, independent of the
+  // localized default title the controller passed in.
+  const titled = tab.items.length === 0 ? setTitle(tab, clean.replace(/\s+/g, ' ')) : tab
   return patch(titled, { items, status: TAB_STATUS.STREAMING, inFlight: true, error: null, notice: null, lastStopReason: null })
 }
 
@@ -190,7 +192,7 @@ export function expireQuestion(tab, requestId) {
 
 /** `workspace/changes` from the companion: keep the latest per-session summary (last wins). */
 export function setChangedFiles(tab, { seq, files }) {
-  return patch(tab, { changedFiles: files.map((f) => ({ path: f.path, display: f.display ?? f.path })) })
+  return patch(tab, { changedFiles: files.map((f) => ({ path: f.path, display: f.display ?? f.path, kind: f.kind ?? 'modified' })) })
 }
 
 /** Questions still open when the turn ends can no longer be answered in this turn; keep them visible as expired. */

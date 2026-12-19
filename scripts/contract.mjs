@@ -111,6 +111,10 @@ const INVARIANTS = {
       return { ok: Boolean(derive?.ok), detail: derive?.detail ?? derive?.error }
     }],
     ['companion dials back and authenticates (hello → welcome)', (r) => ({ ok: (r.bridge?.received?.connections ?? 0) >= 1, detail: r.bridge?.received })],
+    ['files written during a turn (bash and file tool) are forwarded as changes at turn/end', (r) => {
+      const ch = r.steps.find((s) => /files written during a turn/.test(s.name))
+      return { ok: ch?.ok === true && (ch.detail?.files ?? []).some((f) => /bash-made\.txt/.test(f)) && (ch.detail?.files ?? []).some((f) => /tool-made\.txt/.test(f)), detail: ch?.detail ?? ch?.error }
+    }],
     ['ask_user_question is forwarded with its options and the answer lets the agent continue', (r) => {
       const ask = r.steps.find((s) => /ask_user_question/.test(s.name))
       return { ok: ask?.ok === true && ask.detail?.askToolCalls >= 1 && ask.detail?.replyMentionsAnswer === true && ask.detail?.stopReason === 'end_turn', detail: ask?.detail ?? ask?.error }

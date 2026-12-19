@@ -43,7 +43,7 @@ Uninstall / rollback: `dsh plugin --profile vscode remove dsh-vscode-bridge`, or
 companion → extension  hello {token, protocol, pid, version}      (must be the first frame)
                        question {requestId, sessionId, callId, questions[], intent, timed}
                        question-expired {requestId, sessionId, reason}
-                       changes {sessionId, seq, files[]}          (only when the recorder is composed)
+                       changes {sessionId, seq, files[{path, display, kind}]}   (turn/start → turn/end disk diff)
 extension → companion  welcome {protocol}
                        answer {requestId, answers: [{id, selected: string[], custom?}]}
 ```
@@ -52,12 +52,20 @@ extension → companion  welcome {protocol}
 `intent.approve` / `intent.reject` / `intent.remember.approve|reject` are option labels by DSH's own
 contract, so "remember" is expressed by selecting the remember variant — no extra field.
 
+## Changed files (recorder-free)
+
+DSH's own recorder (`@deepseek-ai/dsh-workspace-changes`) hard-depends on the desktop-only `fs`
+service that `acp` lacks — with the row inserted, no `workspace/changes` event is ever announced
+(verified 2026-12-19). So the plugin does what that recorder does at its core, without it: it
+snapshots the session's working directory at `turn/start`, snapshots again at `turn/end`, and
+forwards the difference as `changes { sessionId, seq, files: [{ path, display, kind }] }` with
+`kind ∈ added | modified | deleted`. Because the diff is taken on disk, bash writes and file-tool
+edits are both caught. Limits: `node_modules`/`.git`/build output are ignored; walks cap at 20 000
+entries (a capped turn forwards nothing rather than a partial list). A profile that does compose the
+recorder keeps working — its `workspace/changes` summary is forwarded as well.
+
 ## Not included (on purpose)
 
-- `@deepseek-ai/dsh-workspace-changes` (the desktop changed-files recorder): it hard-depends on the
-  desktop-only `fs` service that `acp` lacks; with the row inserted, no `workspace/changes` event is
-  ever announced (verified 2026-12-19). The plugin keeps its `session/event` listener, so a future
-  profile that composes the recorder gets change forwarding for free.
 - Any stdout output: ACP's transport lives on stdout; the plugin logs through `ctx.logger` or stderr.
 
 Zero dependencies (Node ≥ 22 global `WebSocket`).
