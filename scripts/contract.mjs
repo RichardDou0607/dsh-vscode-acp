@@ -28,6 +28,7 @@ const SUITES = [
   { script: 'spike/acp-probe.mjs', suite: 'full' },
   { script: 'spike/acp-probe-edge.mjs', suite: 'edge' },
   { script: 'spike/acp-probe-patch-mcp.mjs', suite: 'patch-mcp' },
+  { script: 'spike/acp-probe-resume-mcp.mjs', suite: 'resume-mcp' },
 ]
 
 /** [label, fn(report) → { ok, detail }] — evaluated against the fixture the probe just wrote. */
@@ -102,6 +103,18 @@ const INVARIANTS = {
       detail: { title: r.mcp?.toolCall?.toolCallTitle, hits: r.mcp?.good?.serverHitsAfterNew },
     })],
     ['session/set_title is unsupported → titles stay client-side (D-16)', (r) => ({ ok: r.setTitle?.supported === false, detail: r.setTitle?.error?.code })],
+  ],
+  'resume-mcp': [
+    ['session/resume accepts mcpServers and re-mounts them (IDE tools survive reconnects, D-8)', (r) => {
+      const resume = r.steps.find((s) => /session\/resume with mcpServers/.test(s.name))
+      const reconnected = (r.mcp?.hitsDuringResume ?? []).length > 0
+      return { ok: Boolean(resume?.ok) && reconnected, detail: { resumeOk: resume?.ok, hitsDuringResume: r.mcp?.hitsDuringResume } }
+    }],
+    ['the MCP tool is callable immediately after resume and after a pause', (r) => {
+      const a = r.steps.find((s) => /prompt A/.test(s.name))
+      const b = r.steps.find((s) => /prompt B/.test(s.name))
+      return { ok: a?.detail?.sawPong === true && b?.detail?.sawPong === true && (a?.detail?.unknownTool ?? 1) === 0 && (b?.detail?.unknownTool ?? 1) === 0, detail: { a: a?.detail && [a.detail.sawPong, a.detail.unknownTool], b: b?.detail && [b.detail.sawPong, b.detail.unknownTool] } }
+    }],
   ],
 }
 

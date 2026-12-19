@@ -12,6 +12,7 @@
 | --- | --- | --- | --- | --- |
 | 2026-12-16 | 0.3.0-rc.3 | full 20/20 · edge 6/6 · patch-mcp 9/9 | 基线 | §1 的结论全部来自此版本 |
 | 2026-12-19 | 0.3.0-rc.4 | full 20/20 · edge 6/6 · patch-mcp 9/9，三次 exit 0 | **零变化** | 与 rc.3 fixture 逐键对照：`agentInfo` / `protocolVersion` / `sessionCapabilities` / `promptCapabilities` / `mcpCapabilities`、`session/new` 的 `configOptions`、五种 `session/update` 的键、审批选项（仅 `allow_once`/`reject_once`）、单写者错误文案、`--patch` 组合层生效但运行时被覆盖、MCP 2.5.0 握手 + `mcp__probe-ide__ping`、`set_title` -32601 —— 全部一致。`--dump-config` 从 106 行变 401 行只是输出更详细，`--patch` 仍能定位 `agent-default-model`。新增可观测事实：**`session/set_config_option` 的响应 `result.configOptions` 已是刷新后的值，且切换后没有 `session/update` 通知** → 扩展以响应作为生效确认。`scripts/contract.mjs` 把 §1 的不变量写成断言并打印与上一版本 fixture 的形状差异 |
+| 2026-12-19（Phase 2） | 0.3.0-rc.4 | 新增探针 `resume-mcp` 9/9 | **新发现** | **`session/resume` 接受 `mcpServers` 并会重新挂载**（README 未记载）：带参数恢复 → 服务端立刻收到 `POST /mcp → 200`，恢复后两轮都能调用工具；**不带参数恢复 → 会话丢失全部 MCP 工具**（`unknown tool "mcp__server__tool"`，服务端零命中，等 5 s 也不恢复；`PROBE_RESUME_WITHOUT_MCP=1` 可复现）。扩展的两条恢复路径（重连、冷启动）现在都带 IDE MCP server，这是 D-8 成立的最后一环。另：DSH 的 MCP 工具调用有 **60 s 超时**（`REQUEST_TIMEOUT`），所以 openDiff 的人审必须在 60 s 内完成——目前接受为已知限制（见 PLAN Phase 2 实施记录） |
 
 ## 1. 结论一览（PLAN.md 里的【spike 验证】逐条落地）
 
@@ -53,6 +54,8 @@
 10. **长任务 UX**：工具 60 s 未完会被转后台任务（content 里有标记），卡片要能显示"仍在运行"并提供停止。
 11. **图片在 acp profile 不可用**（`promptCapabilities.image:false`）——Phase 2 的贴图功能降级为"仅文本 + resource_link"。
 12. **配置切换的确认信号是响应而非通知**（rc.4 复验补充）：`set_config_option` 的 `result.configOptions` 已反映新值，之后没有 `session/update`；扩展用它刷新选择器的 `currentValue`。
+13. **恢复会话必须重新传 `mcpServers`**（Phase 2 发现）：进程绑定的 MCP 挂载不会随 `session/resume` 自动回来；传了就会重连（D-8：固定端口 + 持久 token 让同一 URL 在宿主重启后仍有效）。
+14. **DSH MCP 工具调用 60 s 超时**（烟测实测：`REQUEST_TIMEOUT`）：阻塞式人审（openDiff）超过 60 s 会被 DSH 判超时。缓解已落地：openDiff 在 55 s 未决时返回 `DIFF_PENDING + tab_name`（标签保持打开），Agent 用 `getDiffResult(tab_name)` 继续等待（每次 ≤55 s，可重复）；快速决定路径不变。上游放宽超时仍是 Phase 4-A 候选。
 
 ## 3. 仍未解决 / 需要你决定
 

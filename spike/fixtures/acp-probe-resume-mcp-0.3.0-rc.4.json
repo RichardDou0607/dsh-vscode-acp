@@ -1,0 +1,236 @@
+{
+  "suite": "resume-mcp",
+  "dshVersion": "0.3.0-rc.4",
+  "protocolVersion": 1,
+  "startedAt": "2026-12-19T05:32:08.893Z",
+  "steps": [
+    {
+      "name": "initialize",
+      "ok": true,
+      "ms": 350
+    },
+    {
+      "name": "session/new with MCP server",
+      "ok": true,
+      "ms": 305
+    },
+    {
+      "name": "#1 prompt: call ping in the ORIGINAL process",
+      "ok": true,
+      "ms": 1282,
+      "detail": {
+        "stopReason": "end_turn",
+        "toolCalls": [
+          "mcp__probe-ide__ping"
+        ],
+        "sawPong": true,
+        "unknownTool": 0,
+        "mcpHitsSince": 7
+      }
+    },
+    {
+      "name": "#2 initialize",
+      "ok": true,
+      "ms": 359
+    },
+    {
+      "name": "#2 session/resume with mcpServers",
+      "ok": true,
+      "ms": 247
+    },
+    {
+      "name": "#2 prompt A (immediately after resume): call ping",
+      "ok": true,
+      "ms": 952,
+      "detail": {
+        "stopReason": "end_turn",
+        "toolCalls": [
+          "mcp__probe-ide__ping"
+        ],
+        "sawPong": true,
+        "unknownTool": 0,
+        "mcpHitsSince": 14
+      }
+    },
+    {
+      "name": "#2 wait 1500ms (give any lazy MCP reconnect time)",
+      "ok": true,
+      "ms": 1502
+    },
+    {
+      "name": "#2 prompt B (after pause): call ping",
+      "ok": true,
+      "ms": 900,
+      "detail": {
+        "stopReason": "end_turn",
+        "toolCalls": [
+          "mcp__probe-ide__ping"
+        ],
+        "sawPong": true,
+        "unknownTool": 0,
+        "mcpHitsSince": 16
+      }
+    },
+    {
+      "name": "#2 session/close",
+      "ok": true,
+      "ms": 10
+    }
+  ],
+  "updates": {
+    "7d79d1e3-2f08-4e92-b78a-975a789a48f0": [
+      {
+        "at": "1517ms",
+        "kind": "agent_thought_chunk",
+        "messageId": "5cab3c05-d67b-4cf7-aa29-ae1761e99696",
+        "preview": "The user asks to call the probe-ide MCP server's ping tool with text \"hello\" and report the returned text verbatim."
+      },
+      {
+        "at": "1521ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "1521ms",
+        "kind": "tool_call",
+        "toolCallId": "call_00_B8Wth8iiKCNjN43BfWat6809",
+        "title": "mcp__probe-ide__ping",
+        "status": "in_progress",
+        "contentPreview": "null"
+      },
+      {
+        "at": "1531ms",
+        "kind": "tool_call_update",
+        "toolCallId": "call_00_B8Wth8iiKCNjN43BfWat6809",
+        "status": "completed",
+        "contentPreview": "[{\"content\":{\"text\":\"pong: hello\",\"type\":\"text\"},\"type\":\"content\"}]"
+      },
+      {
+        "at": "2116ms",
+        "kind": "agent_message_chunk",
+        "messageId": "75702a38-4b58-44a9-8aa5-39376ffa50df",
+        "preview": "工具返回的文本是： ``` pong: hello ```"
+      },
+      {
+        "at": "2117ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "3420ms",
+        "kind": "agent_thought_chunk",
+        "messageId": "decc1b3d-ce6c-420d-a213-78965eb8cd8f",
+        "preview": "The user repeats the same request. Call the tool again."
+      },
+      {
+        "at": "3420ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "3421ms",
+        "kind": "tool_call",
+        "toolCallId": "call_00_gel9ezY6TenkUyDn199G2740",
+        "title": "mcp__probe-ide__ping",
+        "status": "in_progress",
+        "contentPreview": "null"
+      },
+      {
+        "at": "3433ms",
+        "kind": "tool_call_update",
+        "toolCallId": "call_00_gel9ezY6TenkUyDn199G2740",
+        "status": "completed",
+        "contentPreview": "[{\"content\":{\"text\":\"pong: hello\",\"type\":\"text\"},\"type\":\"content\"}]"
+      },
+      {
+        "at": "3748ms",
+        "kind": "agent_message_chunk",
+        "messageId": "e506f1f6-cc0a-447e-b37f-509a43e7bb1a",
+        "preview": "工具返回的文本是： ``` pong: hello ```"
+      },
+      {
+        "at": "3749ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "5770ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "5770ms",
+        "kind": "tool_call",
+        "toolCallId": "call_00_ET_aIFoB6fw6PhrpEVZNXPC0241",
+        "title": "mcp__probe-ide__ping",
+        "status": "in_progress",
+        "contentPreview": "null"
+      },
+      {
+        "at": "5780ms",
+        "kind": "tool_call_update",
+        "toolCallId": "call_00_ET_aIFoB6fw6PhrpEVZNXPC0241",
+        "status": "completed",
+        "contentPreview": "[{\"content\":{\"text\":\"pong: hello\",\"type\":\"text\"},\"type\":\"content\"}]"
+      },
+      {
+        "at": "6150ms",
+        "kind": "agent_message_chunk",
+        "messageId": "bf958467-2076-456f-9cde-0c2718e7e9ba",
+        "preview": "工具返回的文本是： ``` pong: hello ```"
+      },
+      {
+        "at": "6151ms",
+        "kind": "usage_update"
+      }
+    ]
+  },
+  "mcp": {
+    "hitsDuringResume": [
+      "POST /mcp",
+      "→ 200"
+    ],
+    "hitsTotal": [
+      "POST /mcp",
+      "→ 200",
+      "POST /mcp",
+      "POST /mcp",
+      "→ 200",
+      "POST /mcp",
+      "→ 200",
+      "POST /mcp",
+      "→ 200",
+      "POST /mcp",
+      "POST /mcp",
+      "→ 200",
+      "POST /mcp",
+      "→ 200",
+      "POST /mcp",
+      "→ 200"
+    ]
+  },
+  "eof": {
+    "exited": true,
+    "after": "68ms",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "at": "2011ms"
+    },
+    "nonJsonLines": 0,
+    "stderrTail": [
+      "[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)",
+      "[llm-deepseek-account] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)"
+    ]
+  },
+  "eof2": {
+    "exited": true,
+    "after": "62ms",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "at": "4035ms"
+    },
+    "nonJsonLines": 0,
+    "stderrTail": [
+      "[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)",
+      "[llm-deepseek-account] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)"
+    ]
+  },
+  "finishedAt": "2026-12-19T05:32:14.943Z"
+}
