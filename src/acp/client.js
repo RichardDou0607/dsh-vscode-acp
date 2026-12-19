@@ -53,8 +53,12 @@ export class AcpClient extends EventEmitter {
       .onNotification('*', (ctx) => this.log.trace('← (unhandled notification)', ctx.method))
       .onRequest('*', (ctx) => { this.log.trace('← (unhandled request)', ctx.method); return null })
     const stream = ndJsonStream(Writable.toWeb(input), Readable.toWeb(output))
-    this.connection = app.connect(stream)
-    this.connection.closed.then(() => {
+    const conn = app.connect(stream)
+    this.connection = conn
+    conn.closed.then(() => {
+      // A superseded connection (reconnect, teardown) also resolves `closed` — only the CURRENT one
+      // may mark the client closed and notify, otherwise the controller restarts a healthy runtime.
+      if (this.connection !== conn) { this.log.debug('stale ACP connection closed (ignored)'); return }
       this.closed = true
       this.log.debug('ACP connection closed')
       this.emit('closed')
@@ -121,7 +125,7 @@ export class AcpClient extends EventEmitter {
   async prompt({ sessionId, text }) {
     this.#assertConnected()
     try {
-      const result = await this.connection.agent.request(methods.agent.session.prompt, { sessionId, prompt: [{ type: 'text', text }] }, { cancellationSignal: AbortSignal.timeout(this.promptTimeoutMs) })
+      const result = await this.connection.agent.request(methods.agent.session.prompt, { sessionId, prompt: [{ type: 'text', text }] }, { cancellationSignal: AbortSignal.timeout(this.promptTimeoutMs), stopWaitingOnCancel: true })
       return { stopReason: result?.stopReason ?? 'end_turn' }
     } catch (error) {
       const classified = classifyError(error)
@@ -145,7 +149,9 @@ export class AcpClient extends EventEmitter {
   async #request(method, params, timeoutMs) {
     this.log.trace('→', method, params?.sessionId ?? params?.cwd ?? '')
     try {
-      const result = await this.connection.agent.request(method, params, { cancellationSignal: AbortSignal.timeout(timeoutMs) })
+      // stopWaitingOnCancel: an unresponsive runtime must actually reject at the timeout instead of
+      // leaving the promise pending forever (cancellation is cooperative by default).
+      const result = await this.connection.agent.request(method, params, { cancellationSignal: AbortSignal.timeout(timeoutMs), stopWaitingOnCancel: true })
       this.log.trace('←', method, 'ok')
       return result
     } catch (error) {

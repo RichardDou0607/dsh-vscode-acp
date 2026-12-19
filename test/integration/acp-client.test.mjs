@@ -115,3 +115,24 @@ test('runtime dying mid-turn rejects the prompt as disconnected and emits closed
   assert.equal(acp.connected, false)
   await pm.stop()
 })
+
+test('reconnect: a superseded connection does not emit closed; the current one still does (no restart loop)', async () => {
+  const make = () => new ProcessManager({ command: { path: process.execPath, args: [fakeAgent] }, cwd: fileURLToPath(new URL('.', import.meta.url)), log: quiet(), env: { ...process.env }, backoffMs: [50], eofGraceMs: 2_000 })
+  const acp = new AcpClient({ log: quiet() })
+  const closed = []
+  acp.on('closed', () => closed.push('closed'))
+  const pm1 = make(); const s1 = until(pm1, 'stream'); pm1.start()
+  acp.connect(await s1); await acp.initialize()
+  const pm2 = make(); const s2 = until(pm2, 'stream'); pm2.start()
+  acp.connect(await s2) // supersedes connection #1 exactly like ProcessManager.reconnect() does
+  await acp.initialize()
+  await pm1.stop() // old process exits → the OLD connection's `closed` resolves now
+  await new Promise((r) => setTimeout(r, 300))
+  assert.deepEqual(closed, [], 'a stale connection must not report closed')
+  assert.equal(acp.connected, true)
+  const closedP = until(acp, 'closed', 3_000) // register first: the event fires during stop()
+  await pm2.stop() // the CURRENT process exits → closed must fire
+  await closedP
+  assert.equal(acp.connected, false)
+  assert.deepEqual(closed, ['closed'])
+})
