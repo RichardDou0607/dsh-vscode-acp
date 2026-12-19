@@ -1,0 +1,117 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+import { ProcessManager } from '../../src/runtime/process.js'
+import { AcpClient } from '../../src/acp/client.js'
+import { createLogger } from '../../src/log.js'
+import { ERROR_KIND } from '../../src/acp/errors.js'
+
+const fakeAgent = fileURLToPath(new URL('./fake-agent.mjs', import.meta.url))
+const quiet = () => createLogger({ sink: () => {}, trace: false })
+const until = (em, event, ms = 10_000) => new Promise((resolve, reject) => {
+  const t = setTimeout(() => reject(new Error(`timeout waiting for ${event}`)), ms)
+  em.once(event, (p) => { clearTimeout(t); resolve(p) })
+})
+/** Poll a predicate every 5 ms (no fixed sleeps). */
+const waitFor = (predicate, ms = 10_000) => new Promise((resolve, reject) => {
+  const t0 = Date.now()
+  const tick = () => { if (predicate()) resolve(); else if (Date.now() - t0 > ms) reject(new Error('waitFor timeout')); else setTimeout(tick, 5) }
+  tick()
+})
+
+/** Spin up ProcessManager + AcpClient against the fake agent and initialize. */
+async function boot(env = {}) {
+  const pm = new ProcessManager({ command: { path: process.execPath, args: [fakeAgent] }, cwd: fileURLToPath(new URL('.', import.meta.url)), log: quiet(), env: { ...process.env, ...env }, backoffMs: [50], eofGraceMs: 2_000 })
+  const acp = new AcpClient({ log: quiet() })
+  const updates = []
+  acp.onUpdate = (p) => updates.push(p)
+  pm.on('stream', ({ input, output }) => acp.connect({ input, output }))
+  const ready = until(acp, 'ready')
+  const streaming = until(pm, 'stream')
+  pm.start()
+  await streaming
+  const features = await acp.initialize()
+  await ready
+  return { pm, acp, updates, features }
+}
+
+test('initialize → feature detection mirrors the rc.4 contract', async () => {
+  const { pm, acp, features } = await boot()
+  assert.deepEqual(features.session, { close: true, list: true, resume: true })
+  assert.equal(features.mcp.http, true)
+  assert.equal(acp.connected, true)
+  await pm.stop()
+})
+
+test('newSession → prompt → ordered updates (usage, thought, tool_call, tool_call_update, message) → end_turn', async () => {
+  const { pm, acp, updates } = await boot()
+  const { sessionId, configOptions } = await acp.newSession({ cwd: process.cwd(), mcpServers: [] })
+  assert.ok(sessionId.startsWith('fake-'))
+  assert.deepEqual(configOptions.map((o) => o.id), ['model', 'reasoning_effort'])
+  const r = await acp.prompt({ sessionId, text: 'hello there' })
+  assert.deepEqual(r, { stopReason: 'end_turn' })
+  assert.deepEqual(updates.map((u) => u.update.sessionUpdate), ['usage_update', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'agent_message_chunk', 'usage_update'])
+  assert.ok(updates.every((u) => u.sessionId === sessionId))
+  await pm.stop()
+})
+
+test('permission request is routed through onPermission and the chosen option reaches the agent', async () => {
+  const { pm, acp, updates } = await boot()
+  const asked = []
+  acp.onPermission = async (params) => {
+    asked.push(params)
+    return { outcome: 'selected', optionId: 'allow-once' }
+  }
+  const { sessionId } = await acp.newSession({ cwd: process.cwd() })
+  const r = await acp.prompt({ sessionId, text: 'please ESCALATE this' })
+  assert.equal(r.stopReason, 'end_turn')
+  assert.equal(asked.length, 1)
+  assert.equal(asked[0].toolCall.toolCallId, updates.find((u) => u.update.sessionUpdate === 'tool_call').update.toolCallId)
+  assert.deepEqual(asked[0].options.map((o) => o.kind), ['allow_once', 'reject_once'])
+  assert.ok(updates.some((u) => u.update.sessionUpdate === 'agent_message_chunk' && /Done:/.test(u.update.content.text)))
+  await pm.stop()
+})
+
+test('rejecting a permission makes the agent stop gracefully (end_turn, not an error)', async () => {
+  const { pm, acp } = await boot()
+  acp.onPermission = async () => ({ outcome: 'selected', optionId: 'reject' })
+  const { sessionId } = await acp.newSession({ cwd: process.cwd() })
+  const r = await acp.prompt({ sessionId, text: 'ESCALATE please' })
+  assert.equal(r.stopReason, 'end_turn')
+  await pm.stop()
+})
+
+test('cancel mid-turn resolves with stopReason cancelled (D-15)', async () => {
+  const { pm, acp, updates } = await boot()
+  const { sessionId } = await acp.newSession({ cwd: process.cwd() })
+  const pending = acp.prompt({ sessionId, text: 'this is SLOW' })
+  await waitFor(() => updates.some((u) => u.update.sessionUpdate === 'tool_call'))
+  assert.equal(acp.notifyCancel({ sessionId }), true)
+  assert.deepEqual(await pending, { stopReason: 'cancelled' })
+  await pm.stop()
+})
+
+test('setConfigOption returns refreshed configOptions (rc.4 response carries them)', async () => {
+  const { pm, acp } = await boot()
+  const { sessionId } = await acp.newSession({ cwd: process.cwd() })
+  const opts = await acp.setConfigOption({ sessionId, configId: 'reasoning_effort', value: 'low' })
+  assert.equal(opts.find((o) => o.id === 'reasoning_effort').currentValue, 'low')
+  await pm.stop()
+})
+
+test('resume of a held session throws AcpError(single-writer) with the D-17 details', async () => {
+  const { pm, acp } = await boot()
+  await assert.rejects(acp.resumeSession({ sessionId: 'held', cwd: process.cwd() }), (e) => e.kind === ERROR_KIND.SINGLE_WRITER && /already owned/.test(e.details))
+  await pm.stop()
+})
+
+test('runtime dying mid-turn rejects the prompt as disconnected and emits closed', async () => {
+  const { pm, acp } = await boot({ FAKE_CRASH_MS: '600' })
+  const { sessionId } = await acp.newSession({ cwd: process.cwd() })
+  const closed = until(acp, 'closed', 5_000)
+  const pending = acp.prompt({ sessionId, text: 'this is SLOW' })
+  await assert.rejects(pending, (e) => e.kind === ERROR_KIND.DISCONNECTED)
+  await closed
+  assert.equal(acp.connected, false)
+  await pm.stop()
+})
