@@ -4,9 +4,9 @@ import UsageBar from './UsageBar.jsx'
 import Picker from './Picker.jsx'
 
 /**
- * Composer: usage bar, model/effort pickers, textarea (Enter sends, Shift+Enter is
- * a newline), slash autocomplete and the Send/Stop button. Everything except the
- * slash menu's highlight lives in App / the store.
+ * Composer: usage bar, changed-files chip, model/effort pickers, textarea (Enter sends,
+ * Shift+Enter is a newline), slash autocomplete, the bridge hint and the Send/Stop
+ * button. Everything except the slash menu's highlight lives in App / the store.
  */
 export default function Composer({
   tab,
@@ -15,12 +15,15 @@ export default function Composer({
   busy,
   runtimeLabel,
   pickerRequest,
+  changedFiles,
+  bridge,
   onDraft,
   onSubmit,
   onCancel,
   onConfig,
   onNewSession,
   onOpenSessions,
+  onOpenChanged,
 }) {
   const [slashIndex, setSlashIndex] = useState(0)
   const [dismissedFor, setDismissedFor] = useState(null)
@@ -77,11 +80,24 @@ export default function Composer({
     : busy
       ? 'The agent is working… you can keep typing'
       : 'Ask something… (type / for commands)'
+  // Companion plugin reachability: only the two degraded states are worth a word.
+  const bridgeHint = bridge === 'disconnected' ? 'questions unavailable' : bridge === 'unavailable' ? 'companion plugin not installed' : null
+  const files = changedFiles ?? []
 
   return (
     <div class="composer" data-composer>
       <div class="composer-toolbar">
         {tab?.usage ? <UsageBar usage={tab.usage} /> : <span class="spacer" />}
+        {files.length > 0 && (
+          <button
+            class="chip chip-changed"
+            data-changed-files={files.length}
+            title={files.map((f) => f.display ?? f.path).join('\n')}
+            onClick={onOpenChanged}
+          >
+            {files.length} file{files.length === 1 ? '' : 's'} changed
+          </button>
+        )}
         {runtimeLabel && (
           <span class="runtime-chip" role="status">
             {runtimeLabel}
@@ -147,6 +163,11 @@ export default function Composer({
         />
       </div>
       <div class="composer-actions">
+        {bridgeHint && (
+          <span class="bridge-hint" data-bridge={bridge} title="Companion plugin (questions and changed files)">
+            {bridgeHint}
+          </span>
+        )}
         <span class="composer-hint">Enter to send · Shift+Enter for newline</span>
         {busy ? (
           <button class="btn btn-stop" onClick={onCancel} title="Stop the current turn (/cancel)">

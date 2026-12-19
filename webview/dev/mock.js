@@ -2,9 +2,13 @@
  * Mock extension host for dev.html (never bundled: index.html does not load it).
  *
  * Installs `window.__DSH_MOCK__` and a fake `acquireVsCodeApi` BEFORE the webview
- * bundle runs, answers `ready` with canned traffic (snapshot with two tabs, runtime,
+ * bundle runs, answers `ready` with canned traffic (snapshot with four tabs, runtime,
  * sessions, toast) and echoes the webview's messages with believable state changes.
  * Every posted message is appended to <pre id="mock-log">.
+ *
+ * Tabs cover the card states: active tab = open question (2 sub-questions) + answered
+ * + expired + changed files; tab 3 = approval-intent + plan-review open questions
+ * (stacked); tab 4 = pending permission. `stress(n)` is the Phase 3 perf hook.
  */
 (() => {
   'use strict'
@@ -51,6 +55,103 @@
   ]
   const config = (model, effort) => ({ options: CONFIG_OPTIONS, model, effort })
   const usage = (used, size = 200000) => ({ used, size })
+
+  // --- questions (ask_user_question forwarded by the companion) ---
+  const OPEN_QUESTION = {
+    requestId: 'qq-open-1',
+    callId: 'call-q1',
+    status: 'open',
+    intent: null,
+    questions: [
+      {
+        id: 'q-strategy',
+        header: 'Approach',
+        question: 'Which strategy should I use for the **bridge handshake**?',
+        detail:
+          'Option A reuses the existing `hello` frame and adds a `protocol` field.\nOption B introduces a `handshake` frame pair.\n\nBoth stay backwards compatible because the companion already ignores unknown frames; the token check in src/bridge/server.js:50 runs first either way.',
+        options: [
+          { label: 'Extend hello', description: 'Add `protocol` to the existing **hello** frame. Smallest change, no new frame type.' },
+          { label: 'Dedicated handshake', description: 'New `handshake` request/response pair before `hello`. More explicit, slightly more code.' },
+          { label: 'No handshake', description: 'Keep the current behaviour and rely on the token check alone.' },
+        ],
+        multiSelect: false,
+      },
+      {
+        id: 'q-scope',
+        header: 'Scope',
+        question: 'Which parts should the first cut cover? Pick any that apply.',
+        detail: null,
+        options: [
+          { label: 'Questions', description: 'Forward `ask_user_question` and render the card.' },
+          { label: 'Changed files', description: 'Forward `workspace/changes` and show the chip.' },
+        ],
+        multiSelect: true,
+      },
+    ],
+    answer: null,
+  }
+  const ANSWERED_QUESTION = {
+    requestId: 'qq-answered-1',
+    callId: 'call-q0',
+    status: 'answered',
+    intent: null,
+    questions: [
+      { id: 'q-lang', header: null, question: 'Which language should the docs use?', detail: null, options: [{ label: 'English', description: null }, { label: 'Chinese', description: null }], multiSelect: false },
+    ],
+    answer: [{ id: 'q-lang', selected: ['English'] }],
+  }
+  const EXPIRED_QUESTION = {
+    requestId: 'qq-expired-1',
+    callId: 'call-qx',
+    status: 'expired',
+    intent: null,
+    questions: [
+      { id: 'q-timeout', header: null, question: 'Should I also update the troubleshooting page?', detail: null, options: [{ label: 'Yes', description: null }, { label: 'No', description: null }], multiSelect: false },
+    ],
+    answer: null,
+  }
+  const APPROVAL_QUESTION = {
+    requestId: 'qq-approval-1',
+    callId: 'call-qa',
+    status: 'open',
+    intent: { kind: 'approval', approve: 'Approve', reject: 'Reject', remember: { label: "Don't ask again for this session" }, display: { title: 'Run the migration script?' } },
+    questions: [
+      {
+        id: 'q-approve',
+        header: null,
+        question: 'The agent wants to run `scripts/migrate.js` against the workspace index.',
+        detail: 'The script rewrites `~/.dsh/sessions/index.json` in place and keeps a `.bak` copy. It runs for about two seconds and touches nothing else.',
+        options: [
+          { label: 'Approve', description: null },
+          { label: 'Reject', description: null },
+        ],
+        multiSelect: false,
+      },
+    ],
+    answer: null,
+  }
+  const PLAN_QUESTION = {
+    requestId: 'qq-plan-1',
+    callId: 'call-qp',
+    status: 'open',
+    intent: { kind: 'plan-review', approve: 'Approve plan', display: { title: 'Review the plan' } },
+    questions: [
+      {
+        id: 'q-plan',
+        header: null,
+        question: 'Plan for the handshake refactor — approve to proceed.',
+        detail: '1. **Companion**: send `protocol: 2` in `hello`.\n2. **Extension**: validate it in `src/bridge/server.js`; fall back to protocol 1.\n3. **Tests**: add a contract probe for the negotiation.\n\n```js\nconst hello = { type: BRIDGE.HELLO, protocol: 2, token }\n```',
+        options: [
+          { label: 'Approve plan', description: null },
+          { label: 'Reject', description: null },
+        ],
+        multiSelect: false,
+      },
+    ],
+    answer: null,
+  }
+
+  const askTool = (id, callId, title, status) => ({ kind: 'tool', id, toolCallId: callId, title, status, input: '{"questions":1}', output: status === 'in_progress' ? [] : ['answered'], cancelled: false })
 
   const STREAMING_TAB = {
     tabId: 'tab-1',
@@ -106,11 +207,132 @@
       },
     ],
     permissions: [],
+    questions: [],
+    changedFiles: [],
     usage: usage(148000),
     config: config('deepseek-reasoner', 'high'),
     error: null,
     lastStopReason: null,
     notice: 'Session resumed. Earlier messages are not replayed by ACP.',
+  }
+
+  /** Shared conversation for the question tab and the permission tab. */
+  const SPIKE_ITEMS = [
+    {
+      kind: 'user',
+      id: 'u-2',
+      text: 'Summarize what the Phase 0 spike proved, then remove the scratch workspace under spike/tmp.',
+    },
+    {
+      kind: 'thought',
+      id: 'th-2',
+      messageId: 'm-3',
+      text: 'Two steps: summarize spike/REPORT.md, then delete spike/tmp. Read the report first and check what is inside before deleting anything.',
+      partial: false,
+    },
+    {
+      kind: 'tool',
+      id: 'tool-3',
+      toolCallId: 'call-3',
+      title: 'Read file spike/REPORT.md',
+      status: 'completed',
+      input: '{"path":"spike/REPORT.md"}',
+      output: ['# ACP probe report', '', '| probe | steps | result |', '| --- | --- | --- |', '| full | 20 | 20/20 |', '| edge | 6 | 6/6 |', '| patch-mcp | 9 | 9/9 |'],
+      cancelled: false,
+    },
+    {
+      kind: 'assistant',
+      id: 'a-2',
+      messageId: 'm-4',
+      text: 'The spike proved the whole loop against **dsh 0.3.0-rc.4**:\n\n- `initialize` negotiates protocol 1 and advertises `session/list`, `resume` and `close` (src/shared/protocol.js:5).\n- stdout stays clean: zero non-JSON lines across every process.\n- Cancelling a multi-step turn yields `stopReason: "cancelled"` and the aborted tool shows as **cancelled**, not failed.\n\nDocs: [ACP spec](https://agentclientprotocol.com) and the local notes in PLAN.md:119.\n\nNext I\'ll check what is in `spike/tmp` before removing it.',
+      partial: false,
+    },
+    {
+      kind: 'user',
+      id: 'u-3',
+      text: 'Good. Delete spike/tmp — it only holds probe scratch files. Then summarize the protocol in one paragraph.',
+    },
+    {
+      kind: 'tool',
+      id: 'tool-4',
+      toolCallId: 'call-5',
+      title: 'Bash: npm run contract',
+      status: 'failed',
+      input: '{"command":"npm run contract"}',
+      output: ['Error: tool call aborted'],
+      cancelled: true,
+    },
+  ]
+
+  /** Active tab: an open question (2 sub-questions), an answered and an expired one, plus changed files. */
+  const QUESTION_TAB = {
+    tabId: 'tab-2',
+    sessionId: 'sess-2',
+    title: 'Clean up the spike workspace',
+    cwd: CWD,
+    status: 'awaiting_permission',
+    items: [
+      ...SPIKE_ITEMS,
+      askTool('tool-q0', 'call-q0', 'ask_user_question: docs language', 'completed'),
+      askTool('tool-qx', 'call-qx', 'ask_user_question: troubleshooting page', 'completed'),
+      askTool('tool-q1', 'call-q1', 'ask_user_question: bridge strategy', 'in_progress'),
+    ],
+    permissions: [],
+    questions: [ANSWERED_QUESTION, EXPIRED_QUESTION, OPEN_QUESTION],
+    changedFiles: [
+      { path: `${CWD}/src/bridge/server.js`, display: 'src/bridge/server.js' },
+      { path: `${CWD}/docs/webview-protocol.md`, display: 'docs/webview-protocol.md' },
+      { path: `${CWD}/webview/src/components/QuestionCard.jsx`, display: 'webview/src/components/QuestionCard.jsx' },
+    ],
+    usage: usage(84000),
+    config: config('deepseek-chat', 'low'),
+    error: null,
+    lastStopReason: 'end_turn',
+    notice: 'Reconnected.',
+  }
+
+  /** Approval intent, open (the card fits the stream, so it exercises the "no sticky at the bottom" path). */
+  const APPROVAL_TAB = {
+    tabId: 'tab-3',
+    sessionId: 'sess-3',
+    title: 'Run the migration script',
+    cwd: CWD,
+    status: 'awaiting_permission',
+    items: [
+      ...SPIKE_ITEMS,
+      { kind: 'user', id: 'u-4', text: 'Refactor the companion handshake so both sides negotiate the protocol version. Then run the migration script.' },
+      { kind: 'thought', id: 'th-3', messageId: 'm-5', text: 'Negotiation first, then the migration needs explicit approval because it rewrites the session index.', partial: false },
+      askTool('tool-qa', 'call-qa', 'ask_user_question: run migration', 'in_progress'),
+    ],
+    permissions: [],
+    questions: [APPROVAL_QUESTION],
+    changedFiles: [{ path: `${CWD}/src/bridge/server.js`, display: 'src/bridge/server.js' }],
+    usage: usage(31000),
+    config: config('deepseek-chat', 'high'),
+    error: null,
+    lastStopReason: null,
+    notice: null,
+  }
+
+  /** Plan-review intent, open: the card renders the plan (`detail`) above the approve button. */
+  const PLAN_TAB = {
+    tabId: 'tab-5',
+    sessionId: 'sess-5',
+    title: 'Review the handshake plan',
+    cwd: CWD,
+    status: 'awaiting_permission',
+    items: [
+      { kind: 'user', id: 'u-5', text: 'Draft a plan for the handshake refactor and wait for my review before touching any file.' },
+      askTool('tool-qp', 'call-qp', 'ask_user_question: review plan', 'in_progress'),
+    ],
+    permissions: [],
+    questions: [PLAN_QUESTION],
+    changedFiles: [],
+    usage: usage(18000),
+    config: config('deepseek-reasoner', 'high'),
+    error: null,
+    lastStopReason: null,
+    notice: null,
   }
 
   const PERMISSION = {
@@ -123,78 +345,19 @@
       { optionId: 'reject_once', kind: 'reject_once', name: 'Reject' },
     ],
   }
-
   const PERMISSION_TAB = {
-    tabId: 'tab-2',
-    sessionId: 'sess-2',
-    title: 'Clean up the spike workspace',
+    tabId: 'tab-4',
+    sessionId: 'sess-4',
+    title: 'Remove the probe scratch files',
     cwd: CWD,
     status: 'awaiting_permission',
     items: [
-      {
-        kind: 'user',
-        id: 'u-2',
-        text: 'Summarize what the Phase 0 spike proved, then remove the scratch workspace under spike/tmp.',
-      },
-      {
-        kind: 'thought',
-        id: 'th-2',
-        messageId: 'm-3',
-        text: 'Two steps: summarize spike/REPORT.md, then delete spike/tmp. Read the report first and check what is inside before deleting anything.',
-        partial: false,
-      },
-      {
-        kind: 'tool',
-        id: 'tool-3',
-        toolCallId: 'call-3',
-        title: 'Read file spike/REPORT.md',
-        status: 'completed',
-        input: '{"path":"spike/REPORT.md"}',
-        output: [
-          '# ACP probe report',
-          '',
-          '| probe | steps | result |',
-          '| --- | --- | --- |',
-          '| full | 20 | 20/20 |',
-          '| edge | 6 | 6/6 |',
-          '| patch-mcp | 9 | 9/9 |',
-        ],
-        cancelled: false,
-      },
-      {
-        kind: 'assistant',
-        id: 'a-2',
-        messageId: 'm-4',
-        text: 'The spike proved the whole loop against **dsh 0.3.0-rc.4**:\n\n- `initialize` negotiates protocol 1 and advertises `session/list`, `resume` and `close` (src/shared/protocol.js:5).\n- stdout stays clean: zero non-JSON lines across every process.\n- Cancelling a multi-step turn yields `stopReason: "cancelled"` and the aborted tool shows as **cancelled**, not failed.\n\nDocs: [ACP spec](https://agentclientprotocol.com) and the local notes in PLAN.md:119.\n\nNext I\'ll check what is in `spike/tmp` before removing it.',
-        partial: false,
-      },
-      {
-        kind: 'user',
-        id: 'u-3',
-        text: 'Good. Delete spike/tmp — it only holds probe scratch files. Then summarize the protocol in one paragraph.',
-      },
-      {
-        kind: 'tool',
-        id: 'tool-4',
-        toolCallId: 'call-5',
-        title: 'Bash: npm run contract',
-        status: 'failed',
-        input: '{"command":"npm run contract"}',
-        output: ['Error: tool call aborted'],
-        cancelled: true,
-      },
-      {
-        kind: 'tool',
-        id: 'tool-5',
-        toolCallId: 'call-7',
-        title: 'Bash: rm -rf spike/tmp',
-        status: 'in_progress',
-        input: '{"command":"rm -rf spike/tmp"}',
-        output: [],
-        cancelled: false,
-      },
+      ...SPIKE_ITEMS,
+      { kind: 'tool', id: 'tool-5', toolCallId: 'call-7', title: 'Bash: rm -rf spike/tmp', status: 'in_progress', input: '{"command":"rm -rf spike/tmp"}', output: [], cancelled: false },
     ],
     permissions: [PERMISSION],
+    questions: [],
+    changedFiles: [],
     usage: usage(84000),
     config: config('deepseek-chat', 'low'),
     error: null,
@@ -202,9 +365,10 @@
     notice: 'Reconnected.',
   }
 
-  const tabs = [STREAMING_TAB, PERMISSION_TAB]
+  const tabs = [STREAMING_TAB, QUESTION_TAB, APPROVAL_TAB, PERMISSION_TAB, PLAN_TAB]
   let activeTabId = 'tab-2'
-  let runtime = { state: 'ready', attempt: 0, version: '0.3.0-rc.4', source: 'desktop', banner: null }
+  const BRIDGE_STATES = ['connected', 'disconnected', 'unavailable']
+  let runtime = { state: 'ready', attempt: 0, version: '0.3.0-rc.4', source: 'desktop', banner: null, bridge: 'connected' }
   const sessions = [
     { sessionId: 'sess-1', cwd: CWD, title: 'Build the webview', open: true },
     { sessionId: 'sess-9a', cwd: CWD, title: 'Why does session/list omit the active session?', open: false },
@@ -248,6 +412,8 @@
     tab.status = 'idle'
     tab.notice = null
     tab.permissions = []
+    tab.questions = []
+    tab.changedFiles = []
     snapshot()
     return items.length
   }
@@ -260,6 +426,10 @@
     setTimeout(() => send({ type: 'sessions', sessions }), 80)
     setTimeout(() => toast('info', 'Runtime ready · dsh 0.3.0-rc.4 (desktop)'), 250)
   }
+
+  /** A tab is "awaiting" while a permission or an open question is pending; otherwise the turn continues streaming. */
+  const statusAfter = (t) =>
+    t.permissions.length || t.questions.some((q) => q.status === 'open') ? 'awaiting_permission' : t.status === 'awaiting_permission' ? 'streaming' : t.status
 
   // ---------------------------------------------------------------------------
   // Webview → host handlers (believable state changes, no real runtime)
@@ -304,6 +474,27 @@
         toast(allowed ? 'info' : 'warn', allowed ? `Allowed (${msg.rememberKind ? 'remembered for this session' : 'once'})` : 'Rejected')
         break
       }
+      case 'answerQuestion': {
+        let answered = null
+        patchTab(msg.tabId, (t) => {
+          const open = t.questions.filter((q) => q.requestId === msg.requestId && q.status === 'open')
+          answered = open[0] ?? null
+          if (!answered) return t
+          const questions = t.questions.map((q) => (q.requestId === msg.requestId ? { ...q, status: 'answered', answer: msg.answers } : q))
+          const stillOpen = questions.some((q) => q.status === 'open')
+          return {
+            ...t,
+            questions,
+            status: t.permissions.length || stillOpen ? 'awaiting_permission' : 'streaming',
+            items: t.items.map((i) => (i.toolCallId === answered.callId ? { ...i, status: 'completed', output: ['answered'] } : i)),
+          }
+        })
+        if (!answered) break
+        toast('info', `Answered: ${(msg.answers ?? []).map((a) => [...(a.selected ?? []), ...(a.custom ? [`"${a.custom}"`] : [])].join(' / ')).join('; ') || '(nothing)'}`)
+        const tabId = msg.tabId
+        setTimeout(() => patchTab(tabId, (t) => (t.status === 'streaming' ? { ...t, status: 'idle', lastStopReason: 'end_turn' } : t)), 700)
+        break
+      }
       case 'cancel':
         patchTab(msg.tabId, (t) => ({ ...t, status: 'idle', lastStopReason: 'cancelled' }))
         break
@@ -313,6 +504,7 @@
           ...t,
           status: 'streaming',
           lastStopReason: null,
+          notice: null,
           items: [...t.items, { kind: 'user', id, text: msg.text }, { kind: 'assistant', id: `a-${id}`, messageId: `m-${id}`, text: 'Working on it', partial: true }],
         }))
         setTimeout(() => {
@@ -328,7 +520,7 @@
                 : i,
             ),
           }))
-          patchTab(msg.tabId, (t) => ({ ...t, status: 'idle', lastStopReason: 'end_turn' }))
+          patchTab(msg.tabId, (t) => (statusAfter(t) === 'streaming' ? { ...t, status: 'idle', lastStopReason: 'end_turn' } : t))
         }, 900)
         break
       }
@@ -350,6 +542,8 @@
           status: 'idle',
           items: [],
           permissions: [],
+          questions: [],
+          changedFiles: [],
           usage: { used: 0, size: 200000 },
           config: config('deepseek-chat', 'high'),
           error: null,
@@ -373,6 +567,8 @@
             status: 'idle',
             items: [{ kind: 'assistant', id: `a-res-${seq}`, messageId: `m-res-${seq}`, text: `Resumed session ${session.sessionId}.`, partial: false }],
             permissions: [],
+            questions: [],
+            changedFiles: [],
             usage: usage(12000),
             config: config('deepseek-chat', 'high'),
             error: null,
@@ -395,7 +591,7 @@
         break
       case 'bannerAction':
         if (msg.id === 'reconnect') {
-          runtime = { state: 'ready', attempt: 0, version: '0.3.0-rc.4', source: 'desktop', banner: null }
+          runtime = { ...runtime, state: 'ready', attempt: 0, version: '0.3.0-rc.4', source: 'desktop', banner: null }
           send({ type: 'runtime', runtime })
           toast('info', 'Reconnected · dsh 0.3.0-rc.4 (desktop)')
         } else {
@@ -424,6 +620,7 @@
   let wide = false
   let dark = true
   let errored = false
+  let bridgeIndex = 0
 
   $('btn-width').addEventListener('click', (e) => {
     wide = !wide
@@ -442,6 +639,7 @@
     errored = !errored
     runtime = errored
       ? {
+          ...runtime,
           state: 'reconnecting',
           attempt: 2,
           version: null,
@@ -452,8 +650,16 @@
             actions: [{ id: 'reconnect', label: 'Reconnect' }],
           },
         }
-      : { state: 'ready', attempt: 0, version: '0.3.0-rc.4', source: 'desktop', banner: null }
+      : { ...runtime, state: 'ready', attempt: 0, version: '0.3.0-rc.4', source: 'desktop', banner: null }
     e.currentTarget.textContent = errored ? 'Back to ready' : 'Show error/disconnected'
+    send({ type: 'runtime', runtime })
+  })
+
+  // Cycles runtime.bridge: connected → disconnected → unavailable (companion plugin reachability).
+  $('btn-bridge').addEventListener('click', (e) => {
+    bridgeIndex = (bridgeIndex + 1) % BRIDGE_STATES.length
+    runtime = { ...runtime, bridge: BRIDGE_STATES[bridgeIndex] }
+    e.currentTarget.textContent = `Bridge: ${runtime.bridge}`
     send({ type: 'runtime', runtime })
   })
 

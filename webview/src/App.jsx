@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks'
-import { FROM_HOST, FROM_WEBVIEW, RUNTIME_STATE, TAB_STATUS } from '../../src/shared/protocol.js'
+import { FROM_HOST, FROM_WEBVIEW, QUESTION_STATUS, RUNTIME_STATE, TAB_STATUS } from '../../src/shared/protocol.js'
 import { UI, activeTab as selectActiveTab, draftOf, initialState, isThoughtCollapsed, isToolExpanded, reducer } from './state.js'
 import { parseSlash } from './slash.js'
 import Banner from './components/Banner.jsx'
@@ -8,6 +8,7 @@ import Message from './components/Message.jsx'
 import Thought from './components/Thought.jsx'
 import ToolCard from './components/ToolCard.jsx'
 import PermissionCard from './components/PermissionCard.jsx'
+import QuestionCard from './components/QuestionCard.jsx'
 import Composer from './components/Composer.jsx'
 import SessionPicker from './components/SessionPicker.jsx'
 
@@ -32,8 +33,9 @@ const STOP_NOTE = {
 
 /**
  * Layout: [runtime banner] [tab strip when >1 tab] [scrolling message stream]
- * [sticky permission card] [toasts] [composer]. The pending permission is rendered
- * inline at its tool item *and* sticky above the composer, both calling `answer`.
+ * [sticky permission card] [sticky question cards] [toasts] [composer]. The pending
+ * permission and open questions render inline at their tool items and, while the
+ * inline card is clipped, sticky above the composer (same handlers for both).
  */
 export default function App({ vscode, subscribe }) {
   const [state, dispatch] = useReducer(reducer, undefined, () => restoreDrafts(initialState(), vscode))
@@ -59,6 +61,9 @@ export default function App({ vscode, subscribe }) {
   const tab = selectActiveTab(state)
   const tabId = tab?.tabId ?? null
   const permission = tab?.permissions?.[0] ?? null
+  const questions = Array.isArray(tab?.questions) ? tab.questions : []
+  const openQuestions = questions.filter((q) => q.status === QUESTION_STATUS.OPEN)
+  const changedFiles = Array.isArray(tab?.changedFiles) ? tab.changedFiles : []
   const busy = tab?.status === TAB_STATUS.STREAMING || tab?.status === TAB_STATUS.AWAITING_PERMISSION
   const runtime = state.runtime
   // Without a banner the runtime state would be invisible; a chip in the composer covers it.
@@ -86,6 +91,14 @@ export default function App({ vscode, subscribe }) {
   const openFile = useCallback(
     (ref) => post({ type: FROM_WEBVIEW.OPEN_FILE, path: ref.path, ...(ref.line ? { line: ref.line } : {}) }),
     [post],
+  )
+  /** Answers one `ask_user_question`: `answers` is `[{ id, selected, custom? }]`, one per question. */
+  const answerQuestion = useCallback(
+    (question, answers) => {
+      if (!tabId) return
+      post({ type: FROM_WEBVIEW.ANSWER_QUESTION, tabId, requestId: question.requestId, answers })
+    },
+    [post, tabId],
   )
 
   /** `/model <value>` sets directly when the value (or name) matches; otherwise the picker opens. */
@@ -146,10 +159,14 @@ export default function App({ vscode, subscribe }) {
   const streamRef = useRef(null)
   const inlinePermissionRef = useRef(null)
   const stickyPermissionRef = useRef(null)
-  const stickyHeightRef = useRef(0)
+  const inlineQuestionRef = useRef(null)
   // The sticky card is a fallback: it renders only while the inline card is clipped by
   // the stream's scrollport (IntersectionObserver, threshold 1; no IO → always shown).
-  const inlineFullyVisible = useFullyVisible(inlinePermissionRef, streamRef, stickyHeightRef, Boolean(permission))
+  const inlineFullyVisible = useFullyVisible(inlinePermissionRef, streamRef, 'permission-sticky', Boolean(permission), permission?.requestId)
+  // Same fallback for open questions: the first open inline card is observed; when it is
+  // clipped, all open questions are stacked above the composer (several at once is rare).
+  const firstOpenQuestion = openQuestions[0] ?? null
+  const questionInlineFullyVisible = useFullyVisible(inlineQuestionRef, streamRef, 'question-sticky', Boolean(firstOpenQuestion), firstOpenQuestion?.requestId)
 
   // --- auto-scroll: only while the user is already near the bottom ---
   const stick = useRef(true)
@@ -164,11 +181,7 @@ export default function App({ vscode, subscribe }) {
   const items = tab?.items
   useLayoutEffect(() => {
     if (stick.current) scrollToBottom()
-  }, [items, permission, tab?.status, inlineFullyVisible])
-  // The sticky wrapper only exists while shown; remember its height for the hysteresis guard.
-  useLayoutEffect(() => {
-    stickyHeightRef.current = stickyPermissionRef.current?.offsetHeight ?? 0
-  })
+  }, [items, permission, questions, tab?.status, inlineFullyVisible, questionInlineFullyVisible])
   // Switching tabs always lands on the latest message.
   useLayoutEffect(() => {
     stick.current = true
@@ -220,6 +233,12 @@ export default function App({ vscode, subscribe }) {
       {permissionCard(false)}
     </div>
   )
+  /** Inline question card; the first open one is the observed node for the sticky fallback. */
+  const questionCard = (q) => (
+    <div class="question-inline" key={`question-${q.requestId}`} ref={q === firstOpenQuestion ? inlineQuestionRef : null}>
+      <QuestionCard question={q} onAnswer={(answers) => answerQuestion(q, answers)} onOpenFile={openFile} />
+    </div>
+  )
 
   const streamContent = () => {
     if (!tab) {
@@ -234,6 +253,7 @@ export default function App({ vscode, subscribe }) {
     }
     const nodes = []
     let placed = !permission // the card sits right after its own tool item…
+    const placedQuestions = new Set()
     for (const item of tab.items ?? []) {
       const node = renderItem(item)
       if (node) nodes.push(node)
@@ -241,8 +261,17 @@ export default function App({ vscode, subscribe }) {
         placed = true
         nodes.push(inlineCard())
       }
+      if (item.kind === 'tool') {
+        for (const q of questions) {
+          if (q.callId && q.callId === item.toolCallId && !placedQuestions.has(q.requestId)) {
+            placedQuestions.add(q.requestId)
+            nodes.push(questionCard(q))
+          }
+        }
+      }
     }
     if (!placed) nodes.push(inlineCard()) // …or at the end when the item is gone
+    for (const q of questions) if (!placedQuestions.has(q.requestId)) nodes.push(questionCard(q)) // no / unknown tool item → end
     const note =
       tab.status === TAB_STATUS.ERROR
         ? { level: 'error', text: tab.error || 'Something went wrong.' }
@@ -294,6 +323,13 @@ export default function App({ vscode, subscribe }) {
           {permissionCard(true)}
         </div>
       )}
+      {firstOpenQuestion && !questionInlineFullyVisible && (
+        <div class="question-sticky">
+          {openQuestions.map((q) => (
+            <QuestionCard key={q.requestId} question={q} sticky onAnswer={(answers) => answerQuestion(q, answers)} onOpenFile={openFile} />
+          ))}
+        </div>
+      )}
       {state.toasts.length > 0 && (
         <div class="toasts" aria-live="polite">
           {state.toasts.map((t) => (
@@ -313,6 +349,9 @@ export default function App({ vscode, subscribe }) {
         busy={busy}
         runtimeLabel={runtimeLabel}
         pickerRequest={state.ui.pickerRequest}
+        changedFiles={changedFiles}
+        onOpenChanged={() => changedFiles[0] && post({ type: FROM_WEBVIEW.OPEN_FILE, path: changedFiles[0].path })}
+        bridge={runtime?.bridge ?? null}
         onDraft={setDraft}
         onSubmit={submit}
         onCancel={() => tabId && post({ type: FROM_WEBVIEW.CANCEL, tabId })}
@@ -353,14 +392,15 @@ function restoreDrafts(state, vscode) {
  * Hysteresis guard: the sticky card takes height away from the stream, so near the
  * bottom the inline card can be clipped *because* the sticky is shown and would never
  * become "fully visible" again. When the stream is at its maximum scroll and the card
- * is clipped by no more than the sticky card's own height, we treat it as visible:
- * hiding the sticky (plus the auto-scroll effect keeping the view at the bottom) does
- * reveal it in full.
+ * would fit in the stream as it is with the sticky hidden (app height minus every other
+ * child), we treat it as visible: hiding the sticky (plus the auto-scroll effect keeping
+ * the view at the bottom) does reveal it in full. A card taller than that keeps its
+ * sticky copy, which is height-bounded (styles.css) so the composer stays visible.
  *
  * Without IntersectionObserver the measurement still runs on scroll events; if the
  * target cannot be measured at all the card counts as not visible (sticky shown).
  */
-function useFullyVisible(targetRef, rootRef, stickyHeightRef, enabled) {
+function useFullyVisible(targetRef, rootRef, stickySelector, enabled, key) {
   const [fully, setFully] = useState(true)
   useEffect(() => {
     if (!enabled) {
@@ -378,11 +418,20 @@ function useFullyVisible(targetRef, rootRef, stickyHeightRef, enabled) {
       const t = target.getBoundingClientRect()
       const clipTop = r.top - t.top // > 0: clipped by the stream's top edge
       const clipBottom = t.bottom - r.bottom // > 0: clipped by the stream's bottom edge
-      const inside = clipTop <= 0.5 && clipBottom <= 0.5 && t.left >= r.left - 0.5 && t.right <= r.right + 0.5
-      const atBottom = root.scrollTop + root.clientHeight >= root.scrollHeight - 1
-      const clipped = Math.max(clipTop, clipBottom)
-      const revealedByHidingSticky = atBottom && clipped > 0.5 && clipped <= stickyHeightRef.current
-      setFully(inside || revealedByHidingSticky)
+      let fully = clipTop <= 0.5 && clipBottom <= 0.5 && t.left >= r.left - 0.5 && t.right <= r.right + 0.5
+      if (!fully && root.scrollTop + root.clientHeight >= root.scrollHeight - 1) {
+        const app = root.parentElement
+        let others = 0
+        for (const el of app.children) {
+          if (el === root || el.classList.contains(stickySelector)) continue
+          if (getComputedStyle(el).position === 'absolute') continue // e.g. the session modal
+          others += el.getBoundingClientRect().height
+        }
+        const streamIfHidden = app.clientHeight - others
+        const trailing = root.scrollHeight - (t.top - r.top + root.scrollTop + t.height) // content after the card
+        fully = t.height + trailing <= streamIfHidden + 0.5
+      }
+      setFully(fully)
     }
     measure()
     root.addEventListener('scroll', measure, { passive: true })
@@ -392,6 +441,6 @@ function useFullyVisible(targetRef, rootRef, stickyHeightRef, enabled) {
       root.removeEventListener('scroll', measure)
       observer?.disconnect()
     }
-  }, [enabled, targetRef, rootRef, stickyHeightRef])
+  }, [enabled, targetRef, rootRef, stickySelector, key]) // key: the observed node is re-created per request
   return fully
 }
