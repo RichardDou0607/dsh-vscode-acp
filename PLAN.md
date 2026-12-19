@@ -6,6 +6,7 @@
 > **2026-12-19 在 dsh 0.3.0-rc.4 复验通过：契约零变化**（REPORT §0）。规则：**每次 DSH 升级先跑 `npm run contract`**（探针 + 不变量断言 + 与上一版本 fixture 的形状差异），再信任何新版本。
 > **Phase 1 已完成（2026-12-19，分支 `feat/mvp-extension`）**：扩展宿主烟测 8/8 在真实 VS Code 1.151 + dsh 0.3.0-rc.4 上通过（见 §5 Phase 1 末尾的"实施记录"）。
 > **Phase 2 已完成（2026-12-19，分支 `feat/ide-mcp-server`）**：扩展宿主烟测 18/18（Phase 1 的 8 步 + Phase 2 的 10 步），契约回归 21/21（新增 resume-mcp 探针）。关键发现：`session/resume` 必须重传 `mcpServers` 才能重挂 IDE 工具（见 §5 Phase 2 末尾）。
+> **Phase 3 已完成（2026-12-19，分支 `feat/hardening`，tag `v0.1.0`）**：契约矩阵 rc.4/rc.3 双绿，烟测 23/23（含降级矩阵与手动重连），长会话 1k 条 41 ms 渲染；见 §5 Phase 3 末尾。
 
 ---
 
@@ -285,6 +286,16 @@ dsh-vscode-acp/
 
 **验收**：契约矩阵全绿；相对 Phase 2 基线无新增失败；手动 E2E 清单（新会话 / 恢复 / 审批 / diff / 重载 / 断线 / 升级 dsh）全部通过并附截图或日志。
 **回滚**：标签 `v0.1.0`；VSIX 回退安装。
+
+**实施记录（2026-12-19，`feat/hardening`）**
+
+- **契约矩阵**：`npm run contract:matrix`（`scripts/contract-matrix.mjs`）对多个 dsh 跑 `npm run contract` 并汇总；`--npx <ver>` 通过生成的 shim 跑 `npx @deepseek-ai/dsh@<ver>`。结果：本机 rc.4 **21/21**（106 s）、npx rc.3 **21/21**（185 s）。探针新增 `--version` 探测与 resume-mcp 套件。
+- **降级矩阵（端到端）**：`test/integration/fake-agent.mjs` 现支持 `--version` 与 `FAKE_CAPS=stock|proto2`，烟测把它设为 `dshAcp.command` 后 `stop()/start()` 重解析：stock v1（无 list/resume/close、无 HTTP MCP）→ warn 横幅（"cannot resume sessions" / "cannot mount HTTP MCP"）、已绑定标签显示可操作错误（而非永远 disconnected）、新会话聊天照常；`protocolVersion 2` → 横幅而非崩溃；恢复真实 dsh 后能力齐全、会话 resume、IDE 工具可用。为此把 `DiffReviewManager` 的创建移到 `#start()`（stop→start 周期后可用），`#start()` 改为在 `ready` 或 `init-failed` 任一事件上返回（不再因初始化失败挂起）。
+- **长会话性能**：宿主侧 `PatchCoalescer`（`src/webview/coalesce.js`，纯函数 + 单测）把同一 tick 内的多条 update 合并为每标签一次 `patch`，消除整 tab 序列化的 O(n²)；reducer 2,000 条混合更新 ≈ 8 ms（单测预算 400 ms）；webview 1,000 条快照 41 ms（desktop）/39 ms（mobile）一帧内提交，滚动往返 16–18 ms，composer 固定、无横向溢出、0 页面错误（`dev.html` 的 `__DSH_MOCK__.stress(n)` + `layout_assert`）。
+- **真实超时**：SDK 的 `cancellationSignal` 是协作式取消（只发 `$/cancel_request`，仍等对方响应），所有请求加 `stopWaitingOnCancel: true`，挂起的运行时现在会在超时时真正报错。
+- **修掉的真实 bug**：对活进程手动重连（`DSH: Reconnect Runtime`）会无限重启——`AcpClient` 跨进程代际复用同一实例，被替代的旧连接稍后触发 `closed`，控制器误判"进程活着但协议死了"→ `pm.reconnect()` → 循环。修法：只有**当前**连接关闭才发 `closed`，控制器再加 `acp.connected` 守卫；集成测试 + 烟测"手动重连只重启一次"覆盖。
+- **其他**：`traceProtocol` 设置即时生效（`log.setTracing`）；resume 失败记录 warn；`docs/troubleshooting.md`、`docs/packaging.md`（含手动 E2E 清单）；烟测新增 Phase 1 缺口 `setConfig` 生效。烟测 **23/23**。
+- **留给 Phase 4 / 人工**：真实窗口 reload 的持久化（packaging.md 手动清单）、中文 UI 文案、`layout_audit` 滚动裁剪伪阳性（工具侧）。
 
 ### Phase 4 — 可选：补齐 ACP 没有的（评估后再定）
 

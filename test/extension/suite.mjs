@@ -83,6 +83,18 @@ export async function run() {
       return { title: tool.title, output: tool.output.join('').slice(0, 160), mcpHits: controller.mcp.hits.slice(-4) }
     })
 
+    await step('setConfig(reasoning_effort → low) takes effect on the real runtime and is reflected in the tab', async () => {
+      const before = controller.tabs.get(tabId).config.effort
+      await controller.setConfig(tabId, 'reasoning_effort', 'low')
+      const after = controller.tabs.get(tabId).config
+      if (after.effort !== 'Low') throw new Error(`effort not updated: ${before} → ${after.effort}`)
+      const opt = after.options.find((o) => o.id === 'reasoning_effort')
+      if (opt?.currentValue !== 'low') throw new Error(`currentValue not low: ${opt?.currentValue}`)
+      await controller.setConfig(tabId, 'reasoning_effort', 'high')
+      if (controller.tabs.get(tabId).config.effort !== 'High') throw new Error('effort not restored to High')
+      return { before, after: after.effort, model: after.model }
+    })
+
     await step('sandbox escalation → permission card → allow → turn completes', async () => {
       // Must be outside the workspace folder; /tmp is writable inside the sandbox and never escalates.
       const workspaceFs = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath
@@ -160,6 +172,22 @@ export async function run() {
     }
     /** Tools created during the turn that started at `fromIndex`. */
     const toolsSince = (id, fromIndex) => controller.tabs.get(id).items.slice(fromIndex).filter((i) => i.kind === 'tool')
+
+    await step('manual reconnect with a live runtime restarts exactly once (no restart loop) and resumes the tab', async () => {
+      const exits = []
+      controller.pm.on('exit', (info) => exits.push(info.reason))
+      const pidBefore = controller.pm.pid // pm.reconnect() keeps the ProcessManager; only the child changes
+      controller.log.setTracing(true) // wire trace for this step only (diagnoses resume hangs)
+      try { await controller.reconnect() } finally { setTimeout(() => controller.log.setTracing(false), 8_000) }
+      await waitFor(() => controller.runtime.state === 'ready' && controller.pm.pid !== pidBefore, { label: 'ready after manual reconnect', timeoutMs: 60_000 })
+      const pidAfter = controller.pm.pid
+      await sleep(1_500)
+      if (controller.pm.pid !== pidAfter) throw new Error('runtime restarted again after the manual reconnect (restart loop)')
+      if (exits.includes('crash')) throw new Error(`unexpected crash exits: ${exits.join(',')}`)
+      if (controller.tabs.get(tabId).status !== TAB_STATUS.IDLE) throw new Error(`tab not resumed after manual reconnect: ${controller.tabs.get(tabId).status}`)
+      if (controller.runtime.banner?.text?.startsWith('Runtime exited')) throw new Error('stale "runtime exited" banner after manual reconnect')
+      return { exits, pid: controller.pm.pid, attempt: controller.runtime.attempt }
+    })
 
     await step('openDiff → Accept → FILE_SAVED → file on disk has the proposal, change recorded', async () => {
       const marker = `smoke-accept-${Date.now()}`
@@ -342,6 +370,69 @@ export async function run() {
         if (!c2.accepted.size) throw new Error('accepted changes not restored from workspaceState')
         return { url: c2.mcp.url, resumedTabId: restored.tabId, notice: tab2.notice, toolTitle: tool.title, accepted: c2.accepted.size }
       } finally { untap(); await c2.stop() }
+    })
+
+    // ───────────────────────── Phase 3: degradation matrix ─────────────────────────
+    const fakeAgentPath = vscode.Uri.joinPath(exports.context.extensionUri, 'test', 'integration', 'fake-agent.mjs').fsPath
+    const cfg = vscode.workspace.getConfiguration('dshAcp')
+    const restartWith = async (command, env) => {
+      const previousEnv = process.env.FAKE_CAPS
+      if (env) process.env.FAKE_CAPS = env; else delete process.env.FAKE_CAPS
+      try {
+        await cfg.update('command', command, vscode.ConfigurationTarget.Global)
+        await controller.stop()
+        await controller.start()
+      } finally { if (previousEnv === undefined) delete process.env.FAKE_CAPS; else process.env.FAKE_CAPS = previousEnv }
+    }
+
+    await step('degradation: stock ACP v1 runtime (no session/mcp capabilities) → warning banner, resume disabled with an actionable error, chat still works', async () => {
+      const boundId = controller.registry.list().find((t) => t.sessionId)?.tabId
+      await restartWith(fakeAgentPath, 'stock')
+      await waitFor(() => controller.runtime.state === 'ready', { label: 'fake runtime ready', timeoutMs: 60_000 })
+      const f = controller.acp.features
+      if (f.session.resume || f.session.list || f.session.close || f.mcp.http) throw new Error(`capabilities should all be false: ${JSON.stringify(f)}`)
+      const banner = controller.runtime.banner?.text ?? ''
+      if (controller.runtime.banner?.kind !== 'warn' || !/cannot resume sessions/.test(banner) || !/cannot mount HTTP MCP/.test(banner)) throw new Error(`unexpected banner: ${banner}`)
+      if (controller.runtime.version !== '0.3.0-fake') throw new Error(`version not read from fake --version: ${controller.runtime.version}`)
+      if (boundId) {
+        const bound = controller.tabs.get(boundId)
+        if (bound.status !== 'error' || !/cannot resume sessions/.test(bound.error ?? '')) throw new Error(`bound tab should carry the unresumable error, got ${bound.status}: ${bound.error}`)
+      }
+      const fresh = controller.newSession()
+      await controller.sendPrompt(fresh, 'hello from the stock runtime')
+      await waitFor(() => controller.tabs.get(fresh).inFlight === false, { label: 'stock-runtime turn', timeoutMs: 30_000 })
+      const t = controller.tabs.get(fresh)
+      if (t.status !== TAB_STATUS.IDLE || !t.items.some((i) => i.kind === 'tool')) throw new Error(`stock runtime turn failed: ${t.status} ${t.error}`)
+      await controller.closeSession(fresh)
+      return { version: controller.runtime.version, features: f, banner: banner.slice(0, 120), boundTabStatus: boundId ? controller.tabs.get(boundId).status : null }
+    })
+
+    await step('degradation: protocolVersion mismatch (runtime speaks 2) → no crash, error/warning banner, runtime not left half-initialized', async () => {
+      await restartWith(fakeAgentPath, 'proto2')
+      await waitFor(() => ['failed', 'ready'].includes(controller.runtime.state), { label: 'proto2 runtime settled', timeoutMs: 60_000 })
+      const state = controller.runtime.state
+      const banner = controller.runtime.banner
+      if (!banner) throw new Error('no banner for a protocol mismatch')
+      if (state === 'ready' && !/protocol 2/.test(banner.text)) throw new Error(`ready without a protocol warning: ${banner.text}`)
+      if (state === 'failed' && !/initialize|protocol/i.test(banner.text)) throw new Error(`failed without an explanatory banner: ${banner.text}`)
+      return { state, bannerKind: banner.kind, banner: banner.text.slice(0, 140) }
+    })
+
+    await step('restore the real runtime: full capabilities again, the bound session resumes and IDE tools work', async () => {
+      await restartWith('', null)
+      await waitFor(() => controller.runtime.state === 'ready', { label: 'real runtime ready', timeoutMs: 90_000 })
+      if (controller.runtime.version?.startsWith('0.3.0-fake')) throw new Error('still on the fake runtime')
+      const f = controller.acp.features
+      if (!(f.session.resume && f.mcp.http)) throw new Error(`capabilities not restored: ${JSON.stringify(f)}`)
+      const bound = controller.registry.list().find((t) => t.sessionId)
+      if (!bound) throw new Error('no bound session to resume')
+      await waitFor(() => controller.tabs.get(bound.tabId)?.status === 'idle', { label: 'bound session resumed', timeoutMs: 30_000 })
+      const from = controller.tabs.get(bound.tabId).items.length
+      await controller.sendPrompt(bound.tabId, '调用 vscode MCP 的 getDiagnostics 工具（不传参数）并原样返回结果。')
+      await waitFor(() => controller.tabs.get(bound.tabId).inFlight === false, { label: 'restored turn', timeoutMs: 120_000 })
+      const tool = controller.tabs.get(bound.tabId).items.slice(from).filter((i) => i.kind === 'tool').find((t) => /getDiagnostics/i.test(t.title))
+      if (!tool) throw new Error('IDE tools did not come back after restoring the real runtime')
+      return { version: controller.runtime.version, resumedTabId: bound.tabId, toolTitle: tool.title }
     })
 
     report.ok = true

@@ -7,10 +7,11 @@ The extension owns the runtime as a child process and exposes a small loopback
 MCP server so the agent can use the editor: diagnostics, open editors, open files,
 and **native diff review** of proposed edits (nothing is written until you accept).
 
-Status: **Phase 1 (MVP) and Phase 2 (IDE integration) complete** — verified on
-VS Code 1.151 against DSH 0.3.0-rc.3 and 0.3.0-rc.4 (ACP contract unchanged between them).
-Design, decisions and the phased plan live in [PLAN.md](./PLAN.md); the host↔UI
-message contract is [docs/webview-protocol.md](./docs/webview-protocol.md).
+Status: **Phases 1–3 complete (MVP, IDE integration, hardening)** — verified on VS Code 1.151
+against DSH 0.3.0-rc.4, with the ACP contract regression green on both 0.3.0-rc.3 and 0.3.0-rc.4.
+Design, decisions and the phased plan live in [PLAN.md](./PLAN.md); the host↔UI message contract is
+[docs/webview-protocol.md](./docs/webview-protocol.md); help for users is
+[docs/troubleshooting.md](./docs/troubleshooting.md); building/releasing is [docs/packaging.md](./docs/packaging.md).
 
 ## Layout
 
@@ -35,7 +36,7 @@ npm install
 npm run build            # dist/extension.js + dist/webview.js
 npm test                 # unit tests
 npm run test:integration # ProcessManager + AcpClient against test/integration/fake-agent.mjs
-npm run test:ext         # REAL extension host + REAL dsh (opens VS Code; ~20 s)
+npm run test:ext         # REAL extension host + REAL dsh (opens VS Code; ~90 s, 23 steps)
 npm run package          # dsh-vscode-acp-<version>.vsix (local install only)
 ```
 
@@ -63,10 +64,14 @@ Paths outside the workspace folders are refused (`PATH_OUTSIDE_WORKSPACE`).
 
 The extension depends on the exact ACP surface of `dsh --profile acp` (see
 `spike/REPORT.md` §1). `npm run contract` re-runs the three probes against the
-local `dsh`, asserts ~20 invariants the extension's adapter and reducer rely on,
+local `dsh`, asserts 21 invariants the extension's adapter and reducer rely on,
 and prints shape differences versus the previous version's fixture. Exit 1 means
 the runtime drifted — fix `src/` before trusting the new version. Re-check the
 assertions without re-running the probes with `npm run contract -- --fixtures-only`.
+Run it against several builds with `npm run contract:matrix -- --npx 0.3.0-rc.3`
+(downloads that version on first use) or `DSH_MATRIX="label=/path/to/dsh"`.
+
+Current matrix: **rc.4 (local) 21/21 · rc.3 (npx) 21/21**.
 
 ## Settings
 
@@ -78,7 +83,7 @@ assertions without re-running the probes with `npm run contract -- --fixtures-on
 | `dshAcp.permissionMode` | `ask` | `ask`: every sandbox escalation shows a card; `allowSameKind`: once you allow a tool, that tool title is auto-allowed for the session; `auto`: **nothing is asked** — explicit opt-in with a persistent warning banner |
 | `dshAcp.ideMcpPort` | `47321` | Preferred loopback port for the IDE MCP server (random fallback when busy) |
 | `dshAcp.attachOpenFile` / `dshAcp.attachSelection` | `true` | Append `<ide_opened_file>` / `<ide_selection>` to every prompt |
-| `dshAcp.traceProtocol` | `false` | Redacted ACP wire trace in the "DSH (ACP)" output channel |
+| `dshAcp.traceProtocol` | `false` | Redacted ACP wire trace in the "DSH (ACP)" output channel; toggling takes effect immediately |
 
 ## Known limits (by design, see PLAN.md §1.3)
 
@@ -93,3 +98,6 @@ assertions without re-running the probes with `npm run contract -- --fixtures-on
 - The agent decides whether to use `openDiff` (the tool description steers it); DSH's own file
   tools still write directly. Sub-agent calls cannot be told apart through ACP, so `getOpenEditors`
   is gated by setting only.
+- Runtimes without `session/resume` or HTTP MCP (stock ACP v1) get a warning banner, open sessions
+  show an actionable "cannot resume" error, chat still works; a `protocolVersion` mismatch is
+  surfaced as a banner instead of a crash (both covered by the smoke suite).
