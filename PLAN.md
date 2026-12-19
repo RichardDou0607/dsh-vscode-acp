@@ -4,6 +4,7 @@
 > 依据：官方 [`@deepseek-ai/dsh-acp` README（仓库 HEAD）](https://github.com/deepseek-ai/deepseek-harness/blob/HEAD/packages/acp/acp/README.md)、[`@agentclientprotocol/sdk`](https://github.com/agentclientprotocol/typescript-sdk) 2.15.0、本机 DSH 0.3.0-rc.3 内核探查、Claude Code VS Code 扩展官方文档与**已完成的**逆向报告 [`../research/claude-code-vscode-ide-protocol.md`](../research/claude-code-vscode-ide-protocol.md)（其 §I 的启示已吸收为 D-11～D-13 与 §9.1）。
 > **Phase 0 已完成（2026-12-16）**：所有【spike 验证】均已变成结论，见 [`spike/REPORT.md`](spike/REPORT.md)；本文已据此修订（D-5 / D-6 改写，新增 D-14～D-17，新增待拍板项 D-7）。
 > **2026-12-19 在 dsh 0.3.0-rc.4 复验通过：契约零变化**（REPORT §0）。规则：**每次 DSH 升级先跑 `npm run contract`**（探针 + 不变量断言 + 与上一版本 fixture 的形状差异），再信任何新版本。
+> **Phase 1 已完成（2026-12-19，分支 `feat/mvp-extension`）**：扩展宿主烟测 8/8 在真实 VS Code 1.151 + dsh 0.3.0-rc.4 上通过（见 §5 Phase 1 末尾的"实施记录"）。
 
 ---
 
@@ -127,7 +128,7 @@
 | D-7 | **在途 prompt 落盘**：`workspaceState` 记录 `{sessionId, tabId, inFlight}`；重载后 `session/resume` 并提示/自动"继续" | 对齐 `continueAfterReload` |
 | D-8 | **IDE MCP server 固定端口 + token 存 SecretStorage；端口被占则换随机端口并提示** | 扩展宿主重启后，已恢复会话里挂的 MCP URL 仍有效（对齐 Claude Code 复用 `CLAUDE_CODE_SSE_PORT` + "Relaunch open terminals" 提示） |
 | D-9 | **stdout 污染隔离**：任何非 JSON 行进日志并计数，超过阈值报"runtime 输出被污染" | 官方警告"一行杂散日志就会毁掉传输" |
-| D-10 | **凭据环境变量白名单**：子进程环境剔除 credential 形状的变量，只透传显式配置（`DEEPSEEK_API_KEY` 从 SecretStorage 注入） | 与 `subagent-acp` 的环境清洗一致 |
+| D-10 | **凭据环境变量透传、日志脱敏**（2026-12-19 修订）：原稿"剔除 credential 形状的变量"会让依赖环境变量取凭据的运行时静默失效——rc.4 契约复验证明 dsh 的凭据解析是 `~/.dsh` 文件 **加** 继承环境。扩展只删 `ELECTRON_RUN_AS_NODE` / `VSCODE_*`（D-13），凭据变量原样透传，日志对 KEY/TOKEN/SECRET/PASSWORD/CREDENTIAL 的值打 `[REDACTED]`、只记录名字 | 与 `subagent-acp` 的环境清洗目的相同，但不必付出"用户的 dsh 突然没凭据"的代价 |
 | D-11 | **选区/活动文件走附件不走工具**：每条 prompt 以 `<ide_opened_file path=…>` / `<ide_selection path=… start=… end=…>` 文本块附带，受 `attachOpenFile` / `attachSelection` 设置控制并遵守 `files.exclude` / `.gitignore`；`getOpenEditors` 保留为只读工具，子代理调用一律拒绝 | Claude Code 实测如此（附件类型 `ide_selection` / `ide_opened_file`），避免每轮让模型调工具拉取；子代理门控也对齐 |
 | D-12 | **openDiff 是阻塞式审批**：`vscode.diff` 打开虚拟 diff 标签页 + Accept/Reject 命令；`Promise.race`（关标签 → `DIFF_REJECTED`；Accept / 保存 → `FILE_SAVED`）；工具结果 = 两段 text（状态字 + 路径/标签名）；拒绝则编辑不落盘 | Claude Code 实测如此，把"人审"物化为一次会阻塞的 MCP 调用，不需要额外控制通道 |
 | D-13 | **spawn 环境清洗**：删除 `ELECTRON_RUN_AS_NODE`、`VSCODE_*` 后再注入显式配置；日志对名字含 KEY/TOKEN/SECRET/PASSWORD/CREDENTIAL 的变量打 `[REDACTED]` | Claude Code 扩展同样删除这两个变量；避免 Electron 环境泄漏让 `npx`/Node 子进程行为异常 |
@@ -233,6 +234,16 @@ dsh-vscode-acp/
 **烟测**：`[Smoke] F5 启动 → 新会话 → "总结这个仓库的 package.json" → 消息+工具卡片 → 审批允许 → end_turn；错误路径：kill dsh → 重连提示`。webview 开发页 `webview/dev.html` 用 `layout_audit`（本机已装 dsh-layout-guard）检查溢出/重叠，`layout_assert` 断言消息流容器可滚动、审批卡片在视口内。
 **回归**：`npm test`（node:test）：协议适配用 Phase 0 fixtures 回放；reducer 纯函数测试；PermissionPolicy 幂等测试；RuntimeResolver 用假 PATH。
 **风险/回滚**：功能分支；VSIX 可随时卸载；不改 DSH profile。
+
+**实施记录（2026-12-19，`feat/mvp-extension`）**
+
+- **结构**：与 §4 一致，另有 `src/controller.js`（编排，extension.js 只注册 VS Code 面）、`src/acp/errors.js`（错误分类：disconnected / single-writer / method-not-found / not-found / cancelled / timeout / auth / protocol / runtime）、`src/shared/protocol.js`（host↔webview 常量，两侧共用）、`webview/dev.html` + `dev/mock.js`（无 VS Code 的 mock 开发页）。契约文档 [`docs/webview-protocol.md`](docs/webview-protocol.md)。
+- **烟测改为可重复脚本**：`npm run test:ext`（`scripts/test-extension.mjs`）用本机 VS Code 的 `Code` 二进制以 `--extensionDevelopmentPath/--extensionTestsPath` 起真实扩展宿主（临时 user-data / extensions 目录隔离用户环境），在宿主内跑 `test/extension/suite.mjs`，结果写 JSON。**8/8 通过**（VS Code 1.151 · dsh 0.3.0-rc.4）：就绪 0.7 s → 新会话 → 提问→工具卡→回复→`end_turn` 1.5 s → Agent 经回环 MCP 调 `mcp__vscode__getDiagnostics` 1.0 s → 工作区外写入弹 2 张审批卡→允许→完成 8.5 s → 取消→`cancelled` 2.5 s → `kill -9 dsh`→重连横幅→就绪→`session/resume` 1.7 s → 重连后继续对话 0.5 s。
+- **烟测抓到并修掉的 3 个真实 bug**：① SDK 连接 `closed` 先于子进程 `exit` 到达，误走"替换活进程"分支，崩溃后从未进入 `reconnecting`；② `READY` 在 `session/resume` 完成前就置位，消费者立刻发 prompt 会得到 "unknown session"；③ 崩溃时只有在途标签被标 `disconnected`。修正：`closed` 处理延后一拍并看 `pm.state`；`READY` 只在所有标签 resume 完成后置位；崩溃时所有绑定会话的标签都标 `disconnected`。
+- **测试**：单测 36（resolver/env/log、acp feature-detect/errors、store/permission/registry、ide-mcp、attach/shell）+ 集成 15（`test/integration/fake-agent.mjs` 假 ACP agent：ProcessManager 污染/退避重连/EOF 收尾、AcpClient 全回路/审批路由/取消/单写者/中途断连）。store 测试回放 rc.4 真实 fixture 的 update 序列（含 D-15 取消标记）。
+- **UI 验证**：`layout_assert` 在 mobile/tablet/desktop 上通过（流内容裁剪到滚动容器后 0 重叠、流可滚动且贴底、审批卡在视口内、composer 固定在流下方、无横向溢出、× 可命中、无页面错误）；`layout_audit` **FAIL**，35 条全部是 `overlap` 规则把"滚出视口的流内容"与 chrome 相交、以及省略号后面的文本 Range 与 × 相交（盒子实际有 8 px 间隙），其余 11 条规则 0 违规——工具盲区，未禁用任何规则，截图人工复核无重叠。
+- **可打包**：`npm run package` → `dsh-vscode-acp-0.1.0.vsix`（约 247 KB，依赖已 inline，`webview/dev/**` 不入包）。`@types/vscode` 钉在 1.94.0 以匹配 `engines.vscode`。
+- **有意偏离 §4 的点**：D-10 修订为"凭据变量透传 + 日志脱敏"（见 §3.3）；`getDiagnostics` 之外的工具（openDiff 等）按计划留给 Phase 2；斜杠命令在 webview 内解析（`/model <v>` 支持按 value 或 name 匹配，未知名只给本地提示）；UI 文案英文。
 
 ### Phase 2 — IDE 集成（5–7 天）
 

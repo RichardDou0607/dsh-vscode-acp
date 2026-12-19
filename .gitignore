@@ -5,3 +5,5 @@ node_modules/
 spike/fixtures/raw/
 spike/workspace/
 spike/tmp/
+spike/dsh-acp-smoke-*.txt
+dist/
