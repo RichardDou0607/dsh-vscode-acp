@@ -120,5 +120,5 @@ let activeController = null
 export async function deactivate() {
   const c = activeController
   activeController = null
-  if (c) await c.stop()
+  if (c) await c.dispose()
 }

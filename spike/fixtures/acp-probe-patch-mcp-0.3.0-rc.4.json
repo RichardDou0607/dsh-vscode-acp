@@ -2,12 +2,12 @@
   "suite": "patch-mcp",
   "dshVersion": "0.3.0-rc.4",
   "protocolVersion": 1,
-  "startedAt": "2026-12-19T05:31:47.014Z",
+  "startedAt": "2026-12-19T05:44:45.453Z",
   "steps": [
     {
       "name": "--patch overlay via --dump-config (no boot)",
       "ok": true,
-      "ms": 108,
+      "ms": 114,
       "detail": {
         "rowFound": true,
         "config": "provider: deepseek-official\n    model: deepseek-flash"
@@ -16,12 +16,12 @@
     {
       "name": "initialize",
       "ok": true,
-      "ms": 354
+      "ms": 374
     },
     {
       "name": "session/new with BAD mcp url (rollback expected)",
       "ok": true,
-      "ms": 46,
+      "ms": 48,
       "detail": {
         "rejected": true,
         "error": {
@@ -36,7 +36,7 @@
     {
       "name": "session/new with BAD bearer token (rollback expected)",
       "ok": true,
-      "ms": 31,
+      "ms": 30,
       "detail": {
         "rejected": true,
         "error": {
@@ -51,7 +51,7 @@
     {
       "name": "session/new with GOOD mcp url + token (patch applied)",
       "ok": true,
-      "ms": 206,
+      "ms": 257,
       "detail": {
         "modelCurrentValue": "[\"deepseek-official\",\"deepseek-v4-flash\"]"
       }
@@ -59,10 +59,10 @@
     {
       "name": "prompt: call the IDE tool `ping`",
       "ok": true,
-      "ms": 857,
+      "ms": 1902,
       "detail": {
         "stopReason": "end_turn",
-        "wallMs": 857,
+        "wallMs": 1902,
         "toolCallTitle": "mcp__probe-ide__ping",
         "toolRawInput": {
           "text": "hello"
@@ -100,7 +100,7 @@
     {
       "name": "session/close",
       "ok": true,
-      "ms": 9
+      "ms": 13
     },
     {
       "name": "session/list after close (does a title come back?)",
@@ -109,22 +109,22 @@
     }
   ],
   "updates": {
-    "04b114bc-50d9-4b2a-b1d4-6b7cc4275e15": [
+    "4ee47328-1acc-4e18-a644-e6a9bef9771c": [
       {
-        "at": "1465ms",
+        "at": "1773ms",
         "kind": "agent_thought_chunk",
-        "messageId": "88dec400-cb61-4400-9dfe-40164979d9fa",
-        "preview": "The user wants me to call the probe-ide MCP server's ping tool with text \"hello\", then tell them verbatim what the tool returned."
+        "messageId": "a3be5ec8-fdb0-469d-9613-382424f0dd4d",
+        "preview": "The user asks me to call the probe-ide MCP server's ping tool with text \"hello\". I have the mcp__probe-ide__ping tool available. Let me call it."
       },
       {
-        "at": "1468ms",
+        "at": "1777ms",
         "kind": "usage_update",
-        "preview": "{\"used\":7667,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+        "preview": "{\"used\":7670,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
       },
       {
-        "at": "1468ms",
+        "at": "1777ms",
         "kind": "tool_call",
-        "toolCallId": "call_00_Uzi3BhrpDsn4fQlDsAca3029",
+        "toolCallId": "call_00_23y49sFxBkSBVRMMY9hL1876",
         "title": "mcp__probe-ide__ping",
         "status": "in_progress",
         "rawInput": {
@@ -133,23 +133,29 @@
         "contentPreview": "null"
       },
       {
-        "at": "1477ms",
+        "at": "1787ms",
         "kind": "tool_call_update",
-        "toolCallId": "call_00_Uzi3BhrpDsn4fQlDsAca3029",
+        "toolCallId": "call_00_23y49sFxBkSBVRMMY9hL1876",
         "status": "completed",
         "rawInput": null,
         "contentPreview": "[{\"content\":{\"text\":\"pong: hello\",\"type\":\"text\"},\"type\":\"content\"}]"
       },
       {
-        "at": "1783ms",
-        "kind": "agent_message_chunk",
-        "messageId": "f027407c-a68c-4c13-961f-ef7b528791e7",
-        "preview": "工具返回的文本是： pong: hello"
+        "at": "2923ms",
+        "kind": "agent_thought_chunk",
+        "messageId": "820b73be-aafd-4f4f-9df0-ce7a1b2606cf",
+        "preview": "The user asked me to call the probe-ide MCP server's ping tool with text \"hello\", and then tell them the returned text verbatim. The tool returned: \"pong: hello"
       },
       {
-        "at": "1784ms",
+        "at": "2924ms",
+        "kind": "agent_message_chunk",
+        "messageId": "820b73be-aafd-4f4f-9df0-ce7a1b2606cf",
+        "preview": "probe-ide 的 ping 工具返回的文本如下： pong: hello"
+      },
+      {
+        "at": "2924ms",
         "kind": "usage_update",
-        "preview": "{\"used\":7696,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+        "preview": "{\"used\":7874,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
       }
     ]
   },
@@ -197,7 +203,7 @@
     },
     "toolCall": {
       "stopReason": "end_turn",
-      "wallMs": 857,
+      "wallMs": 1902,
       "toolCallTitle": "mcp__probe-ide__ping",
       "toolRawInput": {
         "text": "hello"
@@ -229,11 +235,11 @@
   },
   "eof": {
     "exited": true,
-    "after": "27ms",
+    "after": "32ms",
     "exit": {
       "code": 0,
       "signal": null,
-      "at": "1588ms"
+      "at": "2713ms"
     },
     "nonJsonLines": 0,
     "stderrTail": [
@@ -241,5 +247,5 @@
       "[llm-deepseek-account] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)"
     ]
   },
-  "finishedAt": "2026-12-19T05:31:48.714Z"
+  "finishedAt": "2026-12-19T05:44:48.286Z"
 }

@@ -3,39 +3,39 @@
   "dshVersion": "0.3.0-rc.4",
   "protocolVersion": 1,
   "permission": "allow",
-  "startedAt": "2026-12-19T05:30:53.165Z",
+  "startedAt": "2026-12-19T05:43:51.146Z",
   "steps": [
     {
       "name": "initialize",
       "ok": true,
-      "ms": 364
+      "ms": 378
     },
     {
       "name": "session/list (baseline, no sessions yet)",
       "ok": true,
-      "ms": 51,
+      "ms": 54,
       "detail": {
-        "count": 41
+        "count": 53
       }
     },
     {
       "name": "session/new",
       "ok": true,
-      "ms": 186
+      "ms": 210
     },
     {
       "name": "session/set_config_option (reasoning_effort → low)",
       "ok": true,
-      "ms": 2
+      "ms": 3
     },
     {
       "name": "prompt A: read package.json (tool call, no permission expected)",
       "ok": true,
-      "ms": 1174,
+      "ms": 1319,
       "detail": {
         "stopReason": "end_turn",
-        "wallMs": 1174,
-        "firstUpdateAfterMs": 1174,
+        "wallMs": 1319,
+        "firstUpdateAfterMs": 1319,
         "updates": 5,
         "kinds": {
           "usage_update": 2,
@@ -48,11 +48,11 @@
     {
       "name": "prompt B: run `echo` (permission expected?)",
       "ok": true,
-      "ms": 881,
+      "ms": 1275,
       "detail": {
         "stopReason": "end_turn",
-        "wallMs": 881,
-        "firstUpdateAfterMs": 881,
+        "wallMs": 1275,
+        "firstUpdateAfterMs": 1275,
         "updates": 5,
         "kinds": {
           "usage_update": 2,
@@ -65,10 +65,10 @@
     {
       "name": "prompt C: cancel mid-turn (single short turn — may finish first)",
       "ok": true,
-      "ms": 734,
+      "ms": 996,
       "detail": {
         "stopReason": "cancelled",
-        "cancelSentAfterMs": 730,
+        "cancelSentAfterMs": 991,
         "updates": 4,
         "kinds": {
           "agent_thought_chunk": 1,
@@ -81,9 +81,9 @@
     {
       "name": "session/list while session is ACTIVE in this process",
       "ok": true,
-      "ms": 18,
+      "ms": 17,
       "detail": {
-        "count": 41,
+        "count": 53,
         "activeSessionListed": false
       }
     },
@@ -95,16 +95,16 @@
     {
       "name": "session/list after close",
       "ok": true,
-      "ms": 12,
+      "ms": 14,
       "detail": {
-        "count": 42,
+        "count": 54,
         "listed": true,
         "entryKeys": [
           "cwd",
           "sessionId"
         ],
         "entry": {
-          "sessionId": "4b7fb4ab-e1e1-4f55-b955-2a538f43a858",
+          "sessionId": "afb70c32-14a5-4917-acfd-1edbda8ba43c",
           "cwd": "~/Desktop/插件工厂/dsh-vscode-acp/spike/workspace"
         }
       }
@@ -117,11 +117,11 @@
     {
       "name": "prompt D after resume: reply ok",
       "ok": true,
-      "ms": 362,
+      "ms": 737,
       "detail": {
         "stopReason": "end_turn",
-        "wallMs": 362,
-        "firstUpdateAfterMs": 362,
+        "wallMs": 736,
+        "firstUpdateAfterMs": 736,
         "updates": 2,
         "kinds": {
           "agent_message_chunk": 1,
@@ -132,38 +132,38 @@
     {
       "name": "session/close (final, #1)",
       "ok": true,
-      "ms": 7
+      "ms": 6
     },
     {
       "name": "#2 initialize",
       "ok": true,
-      "ms": 358
+      "ms": 390
     },
     {
       "name": "#2 session/list (persisted across restart?)",
       "ok": true,
-      "ms": 50,
+      "ms": 54,
       "detail": {
-        "count": 42,
+        "count": 54,
         "persisted": true
       }
     },
     {
       "name": "#2 session/resume",
       "ok": true,
-      "ms": 200
+      "ms": 254
     },
     {
       "name": "#3 initialize",
       "ok": true,
-      "ms": 367
+      "ms": 396
     },
     {
       "name": "#3 session/list while held by #2",
       "ok": true,
-      "ms": 51,
+      "ms": 55,
       "detail": {
-        "count": 42,
+        "count": 54,
         "listed": true
       }
     },
@@ -177,7 +177,7 @@
           "code": -32603,
           "message": "Internal error",
           "data": {
-            "details": "session \"4b7fb4ab-e1e1-4f55-b955-2a538f43a858\" is already owned by an active write handle"
+            "details": "session \"afb70c32-14a5-4917-acfd-1edbda8ba43c\" is already owned by an active write handle"
           }
         }
       }
@@ -189,9 +189,9 @@
     }
   ],
   "updates": {
-    "4b7fb4ab-e1e1-4f55-b955-2a538f43a858": [
+    "afb70c32-14a5-4917-acfd-1edbda8ba43c": [
       {
-        "t": "1282ms",
+        "t": "1216ms",
         "kind": "usage_update",
         "keys": [
           "sessionUpdate",
@@ -201,7 +201,7 @@
         "preview": "{\"used\":7267,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
       },
       {
-        "t": "1283ms",
+        "t": "1217ms",
         "kind": "tool_call",
         "keys": [
           "kind",
@@ -211,7 +211,7 @@
           "title",
           "toolCallId"
         ],
-        "toolCallId": "call_00_ET_G5LgwNK9Yj7G1kQzGa3O6602",
+        "toolCallId": "call_00_ET_jKx74EsuiXUdW5EgZP1d6884",
         "title": "read",
         "toolKind": "other",
         "status": "in_progress",
@@ -219,7 +219,7 @@
         "contentPreview": "null"
       },
       {
-        "t": "1286ms",
+        "t": "1219ms",
         "kind": "tool_call_update",
         "keys": [
           "content",
@@ -227,45 +227,45 @@
           "status",
           "toolCallId"
         ],
-        "toolCallId": "call_00_ET_G5LgwNK9Yj7G1kQzGa3O6602",
+        "toolCallId": "call_00_ET_jKx74EsuiXUdW5EgZP1d6884",
         "status": "completed",
         "hasRawInput": false,
         "contentPreview": "[{\"content\":{\"text\":\"<path>~/Desktop/插件工厂/dsh-vscode-acp/spike/workspace/package.json</path>\\n<type>fil"
       },
       {
-        "t": "1926ms",
+        "t": "2112ms",
         "kind": "agent_message_chunk",
         "keys": [
           "content",
           "messageId",
           "sessionUpdate"
         ],
-        "messageId": "865d98b7-21cc-4c06-bf42-a71e47ab9c86",
-        "textLength": 49,
-        "preview": "package.json 的 name 字段的值是 `dsh-vscode-acp-probe`。"
+        "messageId": "c0a25e92-0ba0-4430-8273-4dcb2e7dfa27",
+        "textLength": 48,
+        "preview": "package.json 的 name 字段值是 `dsh-vscode-acp-probe`。"
       },
       {
-        "t": "1927ms",
+        "t": "2113ms",
         "kind": "usage_update",
         "keys": [
           "sessionUpdate",
           "size",
           "used"
         ],
-        "preview": "{\"used\":7383,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+        "preview": "{\"used\":7382,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
       },
       {
-        "t": "2375ms",
+        "t": "2481ms",
         "kind": "usage_update",
         "keys": [
           "sessionUpdate",
           "size",
           "used"
         ],
-        "preview": "{\"used\":7437,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+        "preview": "{\"used\":7431,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
       },
       {
-        "t": "2375ms",
+        "t": "2481ms",
         "kind": "tool_call",
         "keys": [
           "kind",
@@ -275,7 +275,7 @@
           "title",
           "toolCallId"
         ],
-        "toolCallId": "call_00_ET_gFaz6Bs1evB8vrmAbDnN0304",
+        "toolCallId": "call_00_ET_QHx89wZp2OxdSCeEUZ566981",
         "title": "bash",
         "toolKind": "other",
         "status": "in_progress",
@@ -283,7 +283,7 @@
         "contentPreview": "null"
       },
       {
-        "t": "2406ms",
+        "t": "2515ms",
         "kind": "tool_call_update",
         "keys": [
           "content",
@@ -291,57 +291,57 @@
           "status",
           "toolCallId"
         ],
-        "toolCallId": "call_00_ET_gFaz6Bs1evB8vrmAbDnN0304",
+        "toolCallId": "call_00_ET_QHx89wZp2OxdSCeEUZ566981",
         "status": "completed",
         "hasRawInput": false,
         "contentPreview": "[{\"content\":{\"text\":\"acp-probe-ok\\n\",\"type\":\"text\"},\"type\":\"content\"}]"
       },
       {
-        "t": "2808ms",
+        "t": "3387ms",
         "kind": "agent_message_chunk",
         "keys": [
           "content",
           "messageId",
           "sessionUpdate"
         ],
-        "messageId": "85718ac0-218a-4684-ab80-ab833e19b84f",
-        "textLength": 29,
-        "preview": "命令的输出是： ``` acp-probe-ok ```"
+        "messageId": "cbb2ee4a-37a1-4bbc-b4be-5870af560a08",
+        "textLength": 18,
+        "preview": "输出为：`acp-probe-ok`"
       },
       {
-        "t": "2808ms",
+        "t": "3388ms",
         "kind": "usage_update",
         "keys": [
           "sessionUpdate",
           "size",
           "used"
         ],
-        "preview": "{\"used\":7469,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+        "preview": "{\"used\":7460,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
       },
       {
-        "t": "3523ms",
+        "t": "4357ms",
         "kind": "agent_thought_chunk",
         "keys": [
           "content",
           "messageId",
           "sessionUpdate"
         ],
-        "messageId": "95b41dc2-d80f-49d8-a999-499dd7352ded",
-        "textLength": 155,
-        "preview": "Just output squares 1-80. Could compute, but bash is easier and reliable. Yet us"
+        "messageId": "8668f41b-2d69-4510-b12a-c73b2c8ae16e",
+        "textLength": 286,
+        "preview": "The user wants squares 1..80 each line, no explanation. But safe to run command?"
       },
       {
-        "t": "3523ms",
+        "t": "4358ms",
         "kind": "usage_update",
         "keys": [
           "sessionUpdate",
           "size",
           "used"
         ],
-        "preview": "{\"used\":7564,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+        "preview": "{\"used\":7590,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
       },
       {
-        "t": "3524ms",
+        "t": "4358ms",
         "kind": "tool_call",
         "keys": [
           "kind",
@@ -351,7 +351,7 @@
           "title",
           "toolCallId"
         ],
-        "toolCallId": "call_00_8ej9RChAPRmtfKeTNvW38139",
+        "toolCallId": "call_00_BG7D7nQYdDomrPnumI4d1215",
         "title": "bash",
         "toolKind": "other",
         "status": "in_progress",
@@ -359,7 +359,7 @@
         "contentPreview": "null"
       },
       {
-        "t": "3545ms",
+        "t": "4384ms",
         "kind": "tool_call_update",
         "keys": [
           "content",
@@ -367,32 +367,32 @@
           "status",
           "toolCallId"
         ],
-        "toolCallId": "call_00_8ej9RChAPRmtfKeTNvW38139",
+        "toolCallId": "call_00_BG7D7nQYdDomrPnumI4d1215",
         "status": "failed",
         "hasRawInput": false,
         "contentPreview": "[{\"content\":{\"text\":\"Error: tool call aborted\",\"type\":\"text\"},\"type\":\"content\"}]"
       },
       {
-        "t": "3956ms",
+        "t": "5168ms",
         "kind": "agent_message_chunk",
         "keys": [
           "content",
           "messageId",
           "sessionUpdate"
         ],
-        "messageId": "b4e8defb-61d9-4b82-8978-8179a0ad48da",
+        "messageId": "b5c20c9a-ec78-4b3d-9499-f47cf22eb8c1",
         "textLength": 2,
         "preview": "ok"
       },
       {
-        "t": "3956ms",
+        "t": "5169ms",
         "kind": "usage_update",
         "keys": [
           "sessionUpdate",
           "size",
           "used"
         ],
-        "preview": "{\"used\":7602,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+        "preview": "{\"used\":7628,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
       }
     ]
   },
@@ -421,7 +421,7 @@
     "authMethods": []
   },
   "session": {
-    "sessionId": "4b7fb4ab-e1e1-4f55-b955-2a538f43a858",
+    "sessionId": "afb70c32-14a5-4917-acfd-1edbda8ba43c",
     "configOptions": [
       {
         "id": "model",
@@ -502,28 +502,28 @@
     ]
   },
   "listWhileActive": {
-    "count": 41,
+    "count": 53,
     "activeSessionListed": false
   },
   "listAfterClose": {
-    "count": 42,
+    "count": 54,
     "listed": true,
     "entryKeys": [
       "cwd",
       "sessionId"
     ],
     "entry": {
-      "sessionId": "4b7fb4ab-e1e1-4f55-b955-2a538f43a858",
+      "sessionId": "afb70c32-14a5-4917-acfd-1edbda8ba43c",
       "cwd": "~/Desktop/插件工厂/dsh-vscode-acp/spike/workspace"
     }
   },
   "eof": {
     "exited": true,
-    "after": "52ms",
+    "after": "64ms",
     "exit": {
       "code": 0,
       "signal": null,
-      "at": "3869ms"
+      "at": "5094ms"
     },
     "nonJsonLines": 0,
     "stderrTail": [
@@ -532,12 +532,12 @@
     ]
   },
   "listAfterRestart": {
-    "count": 42,
+    "count": 54,
     "persisted": true
   },
   "singleWriter": {
     "listWhileHeld": {
-      "count": 42,
+      "count": 54,
       "listed": true
     },
     "refused": true,
@@ -545,17 +545,17 @@
       "code": -32603,
       "message": "Internal error",
       "data": {
-        "details": "session \"4b7fb4ab-e1e1-4f55-b955-2a538f43a858\" is already owned by an active write handle"
+        "details": "session \"afb70c32-14a5-4917-acfd-1edbda8ba43c\" is already owned by an active write handle"
       }
     }
   },
   "eof3": {
     "exited": true,
-    "after": "15ms",
+    "after": "16ms",
     "exit": {
       "code": 0,
       "signal": null,
-      "at": "440ms"
+      "at": "474ms"
     },
     "nonJsonLines": 0,
     "stderrTail": [
@@ -564,11 +564,11 @@
   },
   "eof2": {
     "exited": true,
-    "after": "24ms",
+    "after": "25ms",
     "exit": {
       "code": 0,
       "signal": null,
-      "at": "1076ms"
+      "at": "1201ms"
     },
     "nonJsonLines": 0,
     "stderrTail": [
@@ -576,5 +576,5 @@
       "[llm-deepseek-account] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)"
     ]
   },
-  "finishedAt": "2026-12-19T05:30:58.110Z"
+  "finishedAt": "2026-12-19T05:43:57.442Z"
 }

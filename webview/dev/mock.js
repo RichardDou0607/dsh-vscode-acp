@@ -233,6 +233,25 @@
 
   const snapshot = () => send({ type: 'snapshot', runtime, tabs, activeTabId, sessions, settings })
 
+  /** Stress (PLAN Phase 3 perf): replace the active tab's items with `n` synthetic ones and post a full snapshot. */
+  const stress = (n = 1000) => {
+    const tab = tabs.find((t) => t.tabId === activeTabId) ?? tabs[0]
+    const items = []
+    for (let i = 0; i < n; i++) {
+      const k = i % 4
+      if (k === 0) items.push({ kind: 'user', id: `su-${i}`, text: `Question ${i}: summarize module ${i} and list its public API.` })
+      else if (k === 1) items.push({ kind: 'assistant', id: `sa-${i}`, messageId: `sm-${i}`, text: `Answer ${i}: the module exports \`run${i}\`, see src/mod${i}.ts:${(i % 200) + 1} for details.`, partial: false })
+      else if (k === 2) items.push({ kind: 'tool', id: `st-${i}`, toolCallId: `sc-${i}`, title: `Read file src/mod${i}.ts`, status: 'completed', input: `{"path":"src/mod${i}.ts"}`, output: [`export function run${i}() { return ${i} }`], cancelled: false })
+      else items.push({ kind: 'thought', id: `sth-${i}`, messageId: `stm-${i}`, text: `Thinking about step ${i}…`, partial: false })
+    }
+    tab.items = items
+    tab.status = 'idle'
+    tab.notice = null
+    tab.permissions = []
+    snapshot()
+    return items.length
+  }
+
   const toast = (level, text) => send({ type: 'toast', level, text })
 
   const replay = () => {
@@ -397,7 +416,7 @@
     },
   })
   // Dev fallback used by main.jsx when acquireVsCodeApi is missing but the mock exists.
-  window.__DSH_MOCK__ = { postMessage: handle, errors, send }
+  window.__DSH_MOCK__ = { postMessage: handle, errors, send, stress }
 
   // ---------------------------------------------------------------------------
   // Harness toolbar

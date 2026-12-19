@@ -31,6 +31,7 @@ export function format(line) {
  */
 export function createLogger({ sink = ((l) => process.stderr.write(l + '\n')), trace = false, prefix = 'dsh-acp' } = {}) {
   const taps = new Set()
+  let tracing = trace
   const write = (level, args) => {
     const stamp = new Date().toISOString().slice(11, 23)
     const line = `${stamp} [${level}] ${prefix}: ${args.map(format).join(' ')}`
@@ -41,10 +42,12 @@ export function createLogger({ sink = ((l) => process.stderr.write(l + '\n')), t
     info: (...a) => write('INFO', a),
     warn: (...a) => write('WARN', a),
     error: (...a) => write('ERROR', a),
-    debug: (...a) => { if (trace) write('DEBUG', a) },
+    debug: (...a) => { if (tracing) write('DEBUG', a) },
     /** Protocol trace: only when enabled; payloads are redacted by `format`. */
-    trace: (...a) => { if (trace) write('TRACE', a) },
-    get tracing() { return trace },
+    trace: (...a) => { if (tracing) write('TRACE', a) },
+    get tracing() { return tracing },
+    /** Toggle tracing at runtime (wired to the dshAcp.traceProtocol setting). */
+    setTracing(value) { tracing = Boolean(value) },
     /** Observe every line (tests, "copy logs" commands). Returns an unsubscribe function. */
     tap(fn) { taps.add(fn); return () => taps.delete(fn) },
   }

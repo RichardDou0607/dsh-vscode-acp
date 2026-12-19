@@ -26,6 +26,7 @@ import { startIdeMcpServer } from './ide-mcp/server.js'
 import { createIdeTools } from './ide-mcp/tools.js'
 import { DiffReviewManager } from './ide-mcp/diff-review.js'
 import { WebviewBridge } from './webview/bridge.js'
+import { createPatchCoalescer } from './webview/coalesce.js'
 import { FROM_WEBVIEW, FROM_HOST, RUNTIME_STATE, TAB_STATUS, BANNER_ACTION, PERMISSION_MODE } from './shared/protocol.js'
 
 const STATE_KEY = 'dshAcp.registry'
@@ -57,13 +58,17 @@ export class Controller {
     this.runtime = { state: RUNTIME_STATE.UNRESOLVED, attempt: 0, version: null, source: null, banner: null }
     /** Paths written by accepted openDiff proposals (PLAN Phase 2 task 4); workspace-scoped like the registry. */
     this.accepted = new Set(workspaceState.get(ACCEPTED_KEY) ?? [])
-    this.diffReview = new DiffReviewManager({ log, onAccepted: (abs) => this.#recordAccepted(abs) })
+    /** Created in #start() so a stop() → start() cycle (runtime re-resolution) gets a fresh one. */
+    this.diffReview = null
+    /** One `patch` per tab per tick, however many updates arrived (long-session performance). */
+    this.patches = createPatchCoalescer({ post: (tabId) => this.#postTab(tabId) })
     this._onDidChangeSessions = new vscode.EventEmitter()
     this.onDidChangeSessions = this._onDidChangeSessions.event
     this._onDidChangeAccepted = new vscode.EventEmitter()
     this.onDidChangeAccepted = this._onDidChangeAccepted.event
     this.settings = () => this.#readSettings()
     this.configSub = vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('dshAcp.traceProtocol')) this.log.setTracing(this.settings().traceProtocol)
       if (!e.affectsConfiguration('dshAcp.permissionMode')) return
       const mode = this.settings().permissionMode
       this.policy.setMode(mode)
@@ -114,6 +119,7 @@ export class Controller {
     }
 
     this.#setRuntime({ state: RUNTIME_STATE.STARTING })
+    if (!this.diffReview) this.diffReview = new DiffReviewManager({ log: this.log, onAccepted: (abs) => this.#recordAccepted(abs) })
     this.resolved = await resolveRuntime({ command: settings.command, pinVersion: settings.pinVersion })
     if (!this.resolved.command) {
       const tried = this.resolved.attempts.map((a) => `${a.source}: ${a.reason}`).join(' · ')
@@ -137,7 +143,7 @@ export class Controller {
     // that path a tick so only "process alive but protocol died" (e.g. a parse error) lands here.
     this.acp.on('closed', () => {
       setTimeout(() => {
-        if (this.stopping || !this.pm) return
+        if (this.stopping || !this.pm || this.acp.connected) return
         if (this.pm.state === 'running') { this.log.warn('ACP connection closed while the runtime is alive → restarting it'); this.pm.reconnect() }
       }, 150)
     })
@@ -161,7 +167,8 @@ export class Controller {
     this.pm.on('pollution-warning', ({ count }) => { this.#setRuntime({ banner: { kind: 'warn', text: `Runtime output is polluted (${count}+ non-JSON lines on stdout were dropped). Tools or plugins may be misbehaving.`, actions: [{ id: BANNER_ACTION.LOGS, label: 'Show logs' }] } }); this.#broadcastRuntime() })
 
     this.pm.start()
-    await new Promise((resolve) => this.acp.once('ready', resolve))
+    // Resolve on success OR on an initialization failure so callers never hang on a broken runtime.
+    await new Promise((resolve) => { this.acp.once('ready', resolve); this.acp.once('init-failed', resolve) })
   }
 
   async #initialize() {
@@ -179,6 +186,7 @@ export class Controller {
       this.#setRuntime({ version: this.resolved.version, source: this.resolved.source, banner: banner.length ? { kind: 'warn', text: banner.join(' '), actions: [{ id: BANNER_ACTION.LOGS, label: 'Show logs' }] } : null })
       if (features.prompt.image === false) this.log.info('runtime reports no image support in this profile (paste-image is text-only)')
       await this.#resumeRestoredTabs(features)
+      if (!features.session.resume) this.#markUnresumableTabs()
       await this.#refreshSessions()
       this.#setRuntime({ state: RUNTIME_STATE.READY })
       this.#broadcastSnapshot()
@@ -187,7 +195,19 @@ export class Controller {
       this.log.error(`initialize failed: ${e.kind} ${e.message}`)
       this.#setRuntime({ state: RUNTIME_STATE.FAILED, banner: { kind: 'error', text: `Could not initialize the DSH runtime: ${userMessage(e)}`, actions: [{ id: BANNER_ACTION.RECONNECT, label: 'Reconnect' }, { id: BANNER_ACTION.LOGS, label: 'Show logs' }] } })
       this.#broadcastSnapshot()
+      this.acp.emit('init-failed', e)
     }
+  }
+
+  /** A stock v1 runtime cannot resume: say so on every bound tab instead of leaving it "disconnected" forever. */
+  #markUnresumableTabs() {
+    for (const [id, tab] of this.tabs) {
+      if (tab.sessionId && tab.status === TAB_STATUS.DISCONNECTED) {
+        this.tabs.set(id, { ...tab, status: TAB_STATUS.ERROR, error: 'This runtime cannot resume sessions (session/resume is unsupported). Start a new session to continue here; the transcript stays in ~/.dsh.' })
+        this.registry.setInFlight(id, false)
+      }
+    }
+    this.#persist()
   }
 
   /** D-7: after (re)connecting, resume every tab that has a sessionId; flag interrupted turns. */
@@ -206,6 +226,7 @@ export class Controller {
         this.tabs.set(tabId, { ...tab, status: TAB_STATUS.IDLE, inFlight: false, error: null, notice })
       } catch (error) {
         const e = classifyError(error)
+        this.log.warn(`resume ${tab.sessionId?.slice(0, 8)} failed: ${e.kind} ${e.message}`)
         this.tabs.set(tabId, failTurn({ ...tab, inFlight: false }, userMessage(e)))
         this.registry.setInFlight(tabId, false)
       }
@@ -221,6 +242,12 @@ export class Controller {
     this.mcp = null
     this.acp?.close()
     this.diffReview?.dispose()
+    this.diffReview = null
+  }
+
+  /** Extension deactivation: stop() plus release of constructor-time listeners. */
+  async dispose() {
+    await this.stop()
     this.configSub?.dispose()
   }
 
@@ -554,8 +581,9 @@ export class Controller {
 
   #broadcast(msg) { for (const b of this.bridges) b.post(msg).catch((e) => this.log.debug(`postMessage failed: ${e.message}`)) }
   #send(bridge, msg) { bridge.post(msg).catch((e) => this.log.debug(`postMessage failed: ${e.message}`)) }
-  #broadcastSnapshot() { this.#broadcast(this.#snapshot()) }
-  #broadcastTab(tabId) { const tab = this.tabs.get(tabId); if (tab) this.#broadcast({ type: FROM_HOST.PATCH, tab }) }
+  #broadcastSnapshot() { this.patches.flush(); this.#broadcast(this.#snapshot()) }
+  #postTab(tabId) { const tab = this.tabs.get(tabId); if (tab) this.#broadcast({ type: FROM_HOST.PATCH, tab }) }
+  #broadcastTab(tabId) { this.patches.touch(tabId) }
   #broadcastRuntime() { this.#broadcast({ type: FROM_HOST.RUNTIME, runtime: this.runtime }) }
   #toast(level, text) { this.#broadcast({ type: FROM_HOST.TOAST, level, text }); if (level === 'error') vscode.window.showErrorMessage(text) }
 

@@ -2,22 +2,22 @@
   "suite": "resume-mcp",
   "dshVersion": "0.3.0-rc.4",
   "protocolVersion": 1,
-  "startedAt": "2026-12-19T05:32:08.893Z",
+  "startedAt": "2026-12-19T05:45:08.470Z",
   "steps": [
     {
       "name": "initialize",
       "ok": true,
-      "ms": 350
+      "ms": 384
     },
     {
       "name": "session/new with MCP server",
       "ok": true,
-      "ms": 305
+      "ms": 299
     },
     {
       "name": "#1 prompt: call ping in the ORIGINAL process",
       "ok": true,
-      "ms": 1282,
+      "ms": 1351,
       "detail": {
         "stopReason": "end_turn",
         "toolCalls": [
@@ -31,17 +31,17 @@
     {
       "name": "#2 initialize",
       "ok": true,
-      "ms": 359
+      "ms": 387
     },
     {
       "name": "#2 session/resume with mcpServers",
       "ok": true,
-      "ms": 247
+      "ms": 253
     },
     {
       "name": "#2 prompt A (immediately after resume): call ping",
       "ok": true,
-      "ms": 952,
+      "ms": 2199,
       "detail": {
         "stopReason": "end_turn",
         "toolCalls": [
@@ -55,12 +55,12 @@
     {
       "name": "#2 wait 1500ms (give any lazy MCP reconnect time)",
       "ok": true,
-      "ms": 1502
+      "ms": 1500
     },
     {
       "name": "#2 prompt B (after pause): call ping",
       "ok": true,
-      "ms": 900,
+      "ms": 1481,
       "detail": {
         "stopReason": "end_turn",
         "toolCalls": [
@@ -74,108 +74,114 @@
     {
       "name": "#2 session/close",
       "ok": true,
-      "ms": 10
+      "ms": 13
     }
   ],
   "updates": {
-    "7d79d1e3-2f08-4e92-b78a-975a789a48f0": [
+    "22187c5e-fac2-4b6e-ac60-0b48bf4d4424": [
       {
-        "at": "1517ms",
+        "at": "1617ms",
         "kind": "agent_thought_chunk",
-        "messageId": "5cab3c05-d67b-4cf7-aa29-ae1761e99696",
-        "preview": "The user asks to call the probe-ide MCP server's ping tool with text \"hello\" and report the returned text verbatim."
+        "messageId": "51b46669-9219-473c-8096-fda66baa4d08",
+        "preview": "The user wants me to call the probe-ide MCP server's ping tool with text \"hello\" and report the exact text returned."
       },
       {
-        "at": "1521ms",
+        "at": "1621ms",
         "kind": "usage_update"
       },
       {
-        "at": "1521ms",
+        "at": "1621ms",
         "kind": "tool_call",
-        "toolCallId": "call_00_B8Wth8iiKCNjN43BfWat6809",
+        "toolCallId": "call_00_sTSsIQRRcKrCHFXTpxJF9987",
         "title": "mcp__probe-ide__ping",
         "status": "in_progress",
         "contentPreview": "null"
       },
       {
-        "at": "1531ms",
+        "at": "1634ms",
         "kind": "tool_call_update",
-        "toolCallId": "call_00_B8Wth8iiKCNjN43BfWat6809",
+        "toolCallId": "call_00_sTSsIQRRcKrCHFXTpxJF9987",
         "status": "completed",
         "contentPreview": "[{\"content\":{\"text\":\"pong: hello\",\"type\":\"text\"},\"type\":\"content\"}]"
       },
       {
-        "at": "2116ms",
+        "at": "2224ms",
         "kind": "agent_message_chunk",
-        "messageId": "75702a38-4b58-44a9-8aa5-39376ffa50df",
+        "messageId": "726a0fc0-452b-4b1c-9d5b-7faef4bb1a05",
         "preview": "工具返回的文本是： ``` pong: hello ```"
       },
       {
-        "at": "2117ms",
+        "at": "2225ms",
         "kind": "usage_update"
       },
       {
-        "at": "3420ms",
+        "at": "4637ms",
         "kind": "agent_thought_chunk",
-        "messageId": "decc1b3d-ce6c-420d-a213-78965eb8cd8f",
-        "preview": "The user repeats the same request. Call the tool again."
+        "messageId": "1e9ed97c-3f10-421d-916f-20bd68848456",
+        "preview": "The user repeated the same request. The tool returned \"pong: hello\". I should call it again? They're asking again. Probably just respond. But to be safe, call t"
       },
       {
-        "at": "3420ms",
+        "at": "4638ms",
         "kind": "usage_update"
       },
       {
-        "at": "3421ms",
+        "at": "4638ms",
         "kind": "tool_call",
-        "toolCallId": "call_00_gel9ezY6TenkUyDn199G2740",
+        "toolCallId": "call_00_u3ZMT6ysxhPYR25paOd13627",
         "title": "mcp__probe-ide__ping",
         "status": "in_progress",
         "contentPreview": "null"
       },
       {
-        "at": "3433ms",
+        "at": "4653ms",
         "kind": "tool_call_update",
-        "toolCallId": "call_00_gel9ezY6TenkUyDn199G2740",
+        "toolCallId": "call_00_u3ZMT6ysxhPYR25paOd13627",
         "status": "completed",
         "contentPreview": "[{\"content\":{\"text\":\"pong: hello\",\"type\":\"text\"},\"type\":\"content\"}]"
       },
       {
-        "at": "3748ms",
+        "at": "5127ms",
         "kind": "agent_message_chunk",
-        "messageId": "e506f1f6-cc0a-447e-b37f-509a43e7bb1a",
-        "preview": "工具返回的文本是： ``` pong: hello ```"
+        "messageId": "2404c072-1d42-4316-bd3f-f4c642b72cd1",
+        "preview": "工具返回的文本原样如下： ``` pong: hello ```"
       },
       {
-        "at": "3749ms",
+        "at": "5128ms",
         "kind": "usage_update"
       },
       {
-        "at": "5770ms",
+        "at": "7187ms",
+        "kind": "agent_thought_chunk",
+        "messageId": "6d71aec2-0711-4ca9-bd99-96f7cce65257",
+        "preview": "The user keeps repeating. Just call again and answer."
+      },
+      {
+        "at": "7187ms",
         "kind": "usage_update"
       },
       {
-        "at": "5770ms",
+        "at": "7188ms",
         "kind": "tool_call",
-        "toolCallId": "call_00_ET_aIFoB6fw6PhrpEVZNXPC0241",
+        "toolCallId": "call_00_Mc9WTWJvj4747xxCSONg4630",
         "title": "mcp__probe-ide__ping",
         "status": "in_progress",
         "contentPreview": "null"
       },
       {
-        "at": "5780ms",
+        "at": "7198ms",
         "kind": "tool_call_update",
-        "toolCallId": "call_00_ET_aIFoB6fw6PhrpEVZNXPC0241",
+        "toolCallId": "call_00_Mc9WTWJvj4747xxCSONg4630",
         "status": "completed",
         "contentPreview": "[{\"content\":{\"text\":\"pong: hello\",\"type\":\"text\"},\"type\":\"content\"}]"
       },
       {
-        "at": "6150ms",
+        "at": "8109ms",
         "kind": "agent_message_chunk",
-        "messageId": "bf958467-2076-456f-9cde-0c2718e7e9ba",
-        "preview": "工具返回的文本是： ``` pong: hello ```"
+        "messageId": "c0c46ddd-fd51-4fad-a613-132e1a84ce75",
+        "preview": "工具返回的文本原样为： ``` pong: hello ```"
       },
       {
-        "at": "6151ms",
+        "at": "8110ms",
         "kind": "usage_update"
       }
     ]
@@ -206,11 +212,11 @@
   },
   "eof": {
     "exited": true,
-    "after": "68ms",
+    "after": "62ms",
     "exit": {
       "code": 0,
       "signal": null,
-      "at": "2011ms"
+      "at": "2098ms"
     },
     "nonJsonLines": 0,
     "stderrTail": [
@@ -224,7 +230,7 @@
     "exit": {
       "code": 0,
       "signal": null,
-      "at": "4035ms"
+      "at": "5897ms"
     },
     "nonJsonLines": 0,
     "stderrTail": [
@@ -232,5 +238,5 @@
       "[llm-deepseek-account] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)"
     ]
   },
-  "finishedAt": "2026-12-19T05:32:14.943Z"
+  "finishedAt": "2026-12-19T05:45:16.470Z"
 }

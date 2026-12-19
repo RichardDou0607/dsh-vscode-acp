@@ -246,7 +246,8 @@
     "test:ext": "node scripts/test-extension.mjs",
     "spike": "node spike/acp-probe.mjs",
     "spike:all": "node spike/acp-probe.mjs && node spike/acp-probe-edge.mjs && node spike/acp-probe-patch-mcp.mjs && node spike/acp-probe-resume-mcp.mjs",
-    "contract": "node scripts/contract.mjs"
+    "contract": "node scripts/contract.mjs",
+    "contract:matrix": "node scripts/contract-matrix.mjs"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^2.15.0",

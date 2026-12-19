@@ -3,6 +3,9 @@
  * Fake `dsh --profile acp` for integration tests. Speaks NDJSON JSON-RPC on stdio and
  * implements just enough of the ACP surface the extension uses. Behaviour switches:
  *
+ *   --version             print "dsh <FAKE_VERSION|0.3.0-fake>" and exit (lets the resolver probe it)
+ *   FAKE_CAPS=stock       advertise a stock ACP v1 agent: no session list/resume/close, no HTTP MCP
+ *   FAKE_CAPS=proto2      answer initialize with protocolVersion 2 (protocol mismatch path)
  *   FAKE_POLLUTE=1        print a stray non-JSON line to stdout before answering anything
  *   FAKE_CRASH_MS=N       exit(1) N ms after start (simulate a runtime crash)
  *   FAKE_IGNORE=1         never answer (simulate a hung runtime)
@@ -19,6 +22,7 @@ const reply = (id, result) => send({ jsonrpc: '2.0', id, result })
 const fail = (id, code, message, data) => send({ jsonrpc: '2.0', id, error: { code, message, ...(data ? { data } : {}) } })
 const notify = (method, params) => send({ jsonrpc: '2.0', method, params })
 
+if (process.argv.includes('--version')) { process.stdout.write(`dsh ${process.env.FAKE_VERSION ?? '0.3.0-fake'}\n`); process.exit(0) }
 if (process.env.FAKE_POLLUTE) process.stdout.write('Some stray deprecation warning from a plugin\n')
 if (process.env.FAKE_CRASH_MS) setTimeout(() => { log('crash'); process.exit(1) }, Number(process.env.FAKE_CRASH_MS))
 
@@ -87,18 +91,25 @@ rl.on('line', (line) => {
   }
   const { id, method, params = {} } = msg
   switch (method) {
-    case 'initialize':
-      reply(id, { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { close: {}, list: {}, resume: {} }, mcpCapabilities: { http: true }, promptCapabilities: { image: false, audio: false, embeddedContext: false } }, authMethods: [] })
+    case 'initialize': {
+      const caps = process.env.FAKE_CAPS ?? 'dsh'
+      if (caps === 'proto2') { reply(id, { protocolVersion: 2, agentCapabilities: {}, authMethods: [] }); break }
+      const sessionCapabilities = caps === 'stock' ? {} : { close: {}, list: {}, resume: {} }
+      const mcpCapabilities = caps === 'stock' ? {} : { http: true }
+      reply(id, { protocolVersion: 1, agentCapabilities: { sessionCapabilities, mcpCapabilities, promptCapabilities: { image: false, audio: false, embeddedContext: false } }, authMethods: [] })
       break
+    }
     case 'session/new':
       sessionId = params.sessionId ?? sessionId
       sessions.add(sessionId)
       reply(id, { sessionId, configOptions: configOptions() })
       break
     case 'session/list':
+      if (process.env.FAKE_CAPS === 'stock') { fail(id, -32601, `Method not found: ${method}`); break }
       reply(id, { sessions: [...sessions].map((s) => ({ sessionId: s, cwd: params.cwd ?? process.cwd() })) })
       break
     case 'session/resume':
+      if (process.env.FAKE_CAPS === 'stock') { fail(id, -32601, `Method not found: ${method}`); break }
       if (params.sessionId === 'held') { fail(id, -32603, 'Internal error', { details: 'session "held" is already owned by an active write handle' }); break }
       sessions.add(params.sessionId); sessionId = params.sessionId
       reply(id, {})
