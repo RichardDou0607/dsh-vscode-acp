@@ -38,6 +38,9 @@ export default {
   'app.configUnknown': 'Unknown {name} "{value}" — pick one below.',
   'config.model': 'Model',
   'config.effort': 'Reasoning effort',
+  // pickers (cached / pending states)
+  'picker.cached': 'List from the last session; refreshes once the runtime connects',
+  'picker.pending': 'Applied once the session is ready',
   // composer
   'composer.messageLabel': 'Message',
   'composer.placeholder': 'Ask something… (type / for commands)',
@@ -55,6 +58,14 @@ export default {
   'changes.added': '+ added',
   'changes.modified': '~ modified',
   'changes.deleted': '− deleted',
+  // current file → this session (composer chips) + user-bubble attachment markers
+  'attach.fileTip': '{path} · line {line}',
+  'attach.selectionChip': '{n} lines selected · {name}',
+  'attach.remove': "Don't attach the current file to this session",
+  'attach.add': 'Attach current file',
+  'attach.addTip': 'Attach {path} to prompts from this session',
+  'attach.fileMarker': '📎 {path}',
+  'attach.selectedMarker': '⧉ Selected {n} lines · {path}',
   'usage.label': 'Context usage',
   'usage.title': 'Context usage {percent} ({used} of {size})',
   // messages / markdown

@@ -12,6 +12,8 @@
 > **实机 UX 反馈轮已完成（2026-12-19，分支 `feat/ux-feedback`，tag `v0.4.0`）**：按用户五点反馈重做——标签页即建会话（选择器先行可用）、跨文件夹全局会话历史、视图默认在右侧辅助栏、单一聊天面 + 右上角历史按钮、DSH 原生设计 token 重绘；见 §5 "UX 反馈轮记录"。
 > **顶部重叠修正与标题栏按钮（`v0.4.1` / `v0.4.2`）**：header 改为紧凑单行（标题 ▾ / ＋ / 历史），打开的会话进选择器；编辑器标题栏右上角常驻 DSH 按钮（与 Claude Code 同位置，辅助栏收起时也能打开）。
 > **黑底/白底主题开关（`v0.4.3`）**：设置 `dshAcp.theme`（auto/dark/light，持久化）+ header 太阳/月亮按钮；浅色 token 打磨。
+> **编辑器标题栏按钮（`v0.4.2`）**：右上角常驻 DSH 按钮（与 Claude Code 同位置），辅助栏收起时也能打开。
+> **选择器加载修复 + 当前文件加入会话（`v0.5.0`）**：见 §5 "选择器加载修复与当前文件附件"。
 
 ---
 
@@ -310,6 +312,13 @@ dsh-vscode-acp/
 - **反馈 4 不要分两部分**：移除 Sessions 树视图、`viewsWelcome`、`openSession` 命令与相关菜单；视图只剩 `dshAcp.chat`；`resumeSession` 快速选择改为读全局索引（按文件夹分组/描述）。webview 顶部加 header，历史按钮打开全局会话选择器（见协议文档 "Layout contract"）。**二次修正（用户反馈"顶部 UI 严重重叠"）**：实机用辅助功能坐标量到 4 个标签时第 3、4 个宽度为 0、前两个紧贴按钮——多标签平铺在 ~390px 的辅助栏里不成立；header 改为紧凑单行：`[DSH] [当前会话标题 ▾] … [+ 新建] [历史]`，打开的会话进选择器的"已打开"分组；原生视图工具栏从 6 个按钮减到 3 个（停止/日志/重连）。
 - **反馈 5 DSH 原生风格**：从桌面端 `dsh-client-ui-theme/src/styles/design-platform.css` 解析出明/暗各 240 个 `--dsw-*` token 的最终值（只取值，不复制样式表）存为 `docs/dsh-theme-tokens.json`；品牌字体 Montserrat（SIL OFL）连同许可证提取到 `webview/fonts/`。webview 按 VS Code 主题种类映射 token 重绘（子代理执行）。
 - **测试基础设施修正**：测试窗口改为预置独立的 `dshAcp.ideMcpPort=47399`——用户自己的 VS Code 实例（启动即激活扩展）会占用首选端口 47321，之前的宿主重启断言因此误报；另外修正了 `sendPrompt` 先 await 会话创建后出现的"回合尚未开始即被判结束"的测试竞态。烟测 **29/29**。
+
+**选择器加载修复与当前文件附件（2026-12-19，`feat/pickers-and-active-file`，tag `v0.5.0`）**
+
+- **现象**：模型/推理强度加载不出来或很慢。**根因**：标签页在运行时就绪前创建时 `#ensureSession` 直接返回且从不重试（窗口刚加载的前 1–2 秒点"新会话"是常态）；此外 `#start()` 会从注册表重建所有标签页对象，内存里的 `pendingConfig` 在重启时丢失（用探针证明独立运行时里 `session/new` 后立即 `set_config_option` 是生效的，排除了"运行时竞态"的误判）。
+- **修复**：就绪后为所有无会话标签页补建会话；`pendingConfig`/`attachActiveFile` 在重建时保留；`setConfig` 在无会话时入队，会话建立后以"回显校验 + 二次退避重试"应用（最多 13 次 ≈30 s），未校验成功前不清除；发送首条消息前再补一次应用；最近一次模型/档位列表按运行时版本缓存（globalState），webview 先用缓存瞬时显示并标记 "cached"；建会话超 3 s 显示"正在连接运行时以加载模型列表…"。实机：点"新会话"后 878 ms 选择器就绪。
+- **当前文件加入会话（Claude Code 方式）**：宿主追踪活动编辑器（`activeFile` 含 path/line/hasSelection/selectionLines/lines/bytes，实时推送）；prompt 中的 `<ide_opened_file>` 现在内联文件内容（≤ `dshAcp.attachFileContentMaxLines`=400 行且 ≤32 KB，否则只带路径）；用户气泡记录 `attachments[{kind: file|selection, path, lines}]`；composer 显示 "📎 文件名" / "⧉ 已选 N 行" 芯片，× 可把该文件排除出本会话（`tab.attachActiveFile`），再点"加入当前文件"恢复。
+- **测试**：单测 58（pendingConfig/attachActiveFile/内容附件）、烟测 31/31（就绪前建标签页→就绪后补建会话且队列配置经校验应用；当前文件内容附件 + 气泡标记 + 按标签页退出）、reload 2/2+3/3、installed 6/6、契约 25/25。
 
 ### Phase 4 — 可选：补齐 ACP 没有的（评估后再定）
 

@@ -38,6 +38,9 @@ export default {
   'app.configUnknown': '未知的{name}“{value}”——请在下方选择。',
   'config.model': '模型',
   'config.effort': '推理强度',
+  // pickers (cached / pending states)
+  'picker.cached': '来自上次会话的列表，连接后自动刷新',
+  'picker.pending': '等待会话就绪后应用',
   // composer
   'composer.messageLabel': '消息',
   'composer.placeholder': '输入问题…（输入 / 查看命令）',
@@ -55,6 +58,14 @@ export default {
   'changes.added': '+ 新增',
   'changes.modified': '~ 修改',
   'changes.deleted': '− 删除',
+  // 当前文件 → 本会话（输入框上方的附件 chip）与用户气泡的附件标记
+  'attach.fileTip': '{path} · 第 {line} 行',
+  'attach.selectionChip': '已选 {n} 行 · {name}',
+  'attach.remove': '不再把当前文件加入此会话',
+  'attach.add': '加入当前文件',
+  'attach.addTip': '把 {path} 加入此会话的提问',
+  'attach.fileMarker': '📎 {path}',
+  'attach.selectedMarker': '⧉ 已选 {n} 行 · {path}',
   'usage.label': '上下文用量',
   'usage.title': '上下文用量 {percent}（{used} / {size}）',
   // messages / markdown

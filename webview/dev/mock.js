@@ -32,6 +32,12 @@
   // Canned state (shapes: docs/webview-protocol.md)
   // ---------------------------------------------------------------------------
   const CWD = '/Users/richard_dou/Desktop/插件工厂/dsh-vscode-acp'
+  // Active editor states cycled by the harness "File" button (null = no editor).
+  const ACTIVE_FILES = [
+    { path: `${CWD}/webview/src/App.jsx`, line: 12, hasSelection: true, selectionLines: 4, lines: 600, bytes: 24000 },
+    { path: `${CWD}/webview/src/components/Composer.jsx`, line: 40, hasSelection: false, selectionLines: 0, lines: 300, bytes: 12000 },
+    null,
+  ]
   const CONFIG_OPTIONS = [
     {
       id: 'model',
@@ -41,6 +47,7 @@
         { value: 'deepseek-chat', name: 'DeepSeek V3.2 (chat)', groupName: 'DeepSeek' },
         { value: 'deepseek-reasoner', name: 'DeepSeek R1 (reasoner)', groupName: 'DeepSeek' },
         { value: 'dsh-agent', name: 'DSH Agent (profile default)', groupName: 'DSH' },
+        { value: 'deepseek-chat-alt', name: 'DeepSeek V3.2 (chat)', groupName: 'Other provider' }, // same name, another provider → one row
       ],
     },
     {
@@ -164,6 +171,7 @@
         kind: 'user',
         id: 'u-1',
         text: 'Build the Preact chat webview described in docs/webview-protocol.md. Keep every color on VS Code theme variables.',
+        attachments: [{ path: 'docs/webview-protocol.md', lines: null, kind: 'file' }],
       },
       {
         kind: 'thought',
@@ -222,6 +230,10 @@
       kind: 'user',
       id: 'u-2',
       text: 'Summarize what the Phase 0 spike proved, then remove the scratch workspace under spike/tmp.',
+      attachments: [
+        { path: 'spike/REPORT.md', lines: 8, kind: 'selection' },
+        { path: 'package.json', lines: null, kind: 'file' },
+      ],
     },
     {
       kind: 'thought',
@@ -366,6 +378,10 @@
   }
 
   const tabs = [STREAMING_TAB, QUESTION_TAB, APPROVAL_TAB, PERMISSION_TAB, PLAN_TAB]
+  for (const tb of tabs) {
+    tb.attachActiveFile = true // composer carries the active editor file (chip × turns it off)
+    tb.pendingConfig = {} // choices made before the session existed
+  }
   let activeTabId = 'tab-2'
   const BRIDGE_STATES = ['connected', 'disconnected', 'unavailable']
   let runtime = { state: 'ready', attempt: 0, version: '0.3.0-rc.4', source: 'desktop', banner: null, bridge: 'connected' }
@@ -385,7 +401,7 @@
     { sessionId: 'sess-4a', cwd: '/Users/richard_dou/Desktop/插件工厂/research', folder: 'research', title: 'Software engineering standards', open: false, updatedAt: at(12 * DAY) },
   ]
   // Resuming a closed session moves it into a tab (open = true).
-  let settings = { permissionMode: 'ask', attachOpenFile: true, attachSelection: true, locale: 'en', theme: 'auto' }
+  let settings = { permissionMode: 'ask', attachOpenFile: true, attachSelection: true, locale: 'en', theme: 'auto', cachedConfigOptions: CONFIG_OPTIONS, activeFile: ACTIVE_FILES[0] }
 
   // ---------------------------------------------------------------------------
   // Transport
@@ -459,9 +475,18 @@
           send({ type: 'activeTab', tabId: msg.tabId })
         }
         break
-      case 'setConfig':
-        patchTab(msg.tabId, (t) => ({ ...t, config: { ...t.config, [msg.configId === 'model' ? 'model' : 'effort']: msg.value } }))
+      case 'setConfig': {
+        const key = msg.configId === 'model' ? 'model' : 'effort'
+        patchTab(msg.tabId, (t) =>
+          t.config?.options?.length
+            ? { ...t, config: { ...t.config, [key]: msg.value } }
+            : { ...t, pendingConfig: { ...(t.pendingConfig ?? {}), [msg.configId]: msg.value } }, // queued until the session exists
+        )
         toast('info', `${msg.configId} → ${msg.value}`)
+        break
+      }
+      case 'setAttachActiveFile':
+        patchTab(msg.tabId, (t) => ({ ...t, attachActiveFile: Boolean(msg.attach) }))
         break
       case 'permission': {
         let allowed = false
@@ -558,14 +583,25 @@
           changedFiles: [],
           usage: { used: 0, size: 200000 },
           config: { options: [], model: '', effort: '' }, // options arrive once session/new settles
+          pendingConfig: {},
+          attachActiveFile: true,
           error: null,
           lastStopReason: null,
-          notice: null,
+          notice: 'Connecting to the runtime to load the model list…', // shown under the composer while the pickers wait
         })
         sessions.unshift({ sessionId, cwd: CWD, folder: 'dsh-vscode-acp', title: 'New session', open: true, updatedAt: Date.now() })
         activeTabId = tabId
         snapshot()
-        setTimeout(() => patchTab(tabId, (t) => ({ ...t, config: config('deepseek-chat', 'high') })), 1200)
+        setTimeout(
+          () =>
+            patchTab(tabId, (t) => ({
+              ...t,
+              config: config(t.pendingConfig?.model ?? 'deepseek-chat', t.pendingConfig?.reasoning_effort ?? 'high'),
+              pendingConfig: {},
+              notice: null,
+            })),
+          1200,
+        )
         break
       }
       case 'resumeSession': {
@@ -634,7 +670,17 @@
     },
   })
   // Dev fallback used by main.jsx when acquireVsCodeApi is missing but the mock exists.
-  window.__DSH_MOCK__ = { postMessage: handle, errors, send, stress }
+  window.__DSH_MOCK__ = {
+    postMessage: handle,
+    errors,
+    send,
+    stress,
+    /** Dev: drop/restore the cached option list to exercise the skeleton + host-notice state. */
+    setCachedConfigOptions(list) {
+      settings = { ...settings, cachedConfigOptions: list }
+      snapshot()
+    },
+  }
 
   // ---------------------------------------------------------------------------
   // Harness toolbar
@@ -698,6 +744,18 @@
     settings = { ...settings, locale: zh ? 'zh-cn' : 'en' }
     e.currentTarget.textContent = zh ? 'Lang: 中文' : 'Lang: EN'
     snapshot()
+  })
+
+  let fileIndex = 0
+  const fileLabel = (f) => 'File: ' + (f ? f.path.split('/').pop() : 'none')
+  $('btn-file').textContent = fileLabel(ACTIVE_FILES[0])
+  // Live active-editor change (host pushes `activeFile` as the user switches editors).
+  $('btn-file').addEventListener('click', (e) => {
+    fileIndex = (fileIndex + 1) % ACTIVE_FILES.length
+    const f = ACTIVE_FILES[fileIndex]
+    settings = { ...settings, activeFile: f }
+    e.currentTarget.textContent = fileLabel(f)
+    send({ type: 'activeFile', activeFile: f })
   })
 
   $('btn-log').addEventListener('click', (e) => {

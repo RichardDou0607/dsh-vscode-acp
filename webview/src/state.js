@@ -34,6 +34,7 @@ export function initialState() {
     activeTabId: null,
     sessions: [],
     settings: null,
+    activeFile: undefined, // latest `activeFile` message; undefined → fall back to settings.activeFile
     toasts: [], // [{ id, level, text }]
     ui: {
       drafts: {}, // tabId → composer text
@@ -68,6 +69,7 @@ export function reducer(state, action) {
         activeTabId: pickActive(action.activeTabId, tabs),
         sessions: Array.isArray(action.sessions) ? action.sessions : [],
         settings: action.settings ?? null,
+        activeFile: undefined, // full replace: settings.activeFile applies until the next live message
         ui: {
           ...state.ui,
           drafts: keepKeys(state.ui.drafts, liveTabs),
@@ -112,6 +114,9 @@ export function reducer(state, action) {
         },
       }
     }
+
+    case FROM_HOST.ACTIVE_FILE:
+      return { ...state, activeFile: action.activeFile ?? null }
 
     case FROM_HOST.ACTIVE_TAB:
       return state.tabs.some((t) => t.tabId === action.tabId) ? { ...state, activeTabId: action.tabId } : state

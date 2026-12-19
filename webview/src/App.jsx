@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState }
 import { FROM_HOST, FROM_WEBVIEW, QUESTION_STATUS, RUNTIME_STATE, TAB_STATUS, THEME } from '../../src/shared/protocol.js'
 import { UI, activeTab as selectActiveTab, draftOf, initialState, isThoughtCollapsed, isToolExpanded, reducer } from './state.js'
 import { parseSlash } from './slash.js'
+import { resolvePickers } from './pickers.js'
 import { I18nContext, normalizeLocale, setLocale, translate } from './i18n/index.js'
 import Banner from './components/Banner.jsx'
 import Header from './components/Header.jsx'
@@ -80,6 +81,10 @@ export default function App({ vscode, subscribe }) {
   const questions = Array.isArray(tab?.questions) ? tab.questions : []
   const openQuestions = questions.filter((q) => q.status === QUESTION_STATUS.OPEN)
   const changedFiles = Array.isArray(tab?.changedFiles) ? tab.changedFiles : []
+  // Latest live `activeFile` message wins; before one arrives, the snapshot's settings.activeFile.
+  const activeFile = state.activeFile !== undefined ? state.activeFile : state.settings?.activeFile ?? null
+  // While the pickers can only show a skeleton, the host's notice moves under the composer.
+  const pickersWaiting = resolvePickers(tab, state.settings).waiting
   const busy = tab?.status === TAB_STATUS.STREAMING || tab?.status === TAB_STATUS.AWAITING_PERMISSION
   const runtime = state.runtime
   // Without a banner the runtime state would be invisible; a chip in the composer covers it.
@@ -304,8 +309,9 @@ export default function App({ vscode, subscribe }) {
         </div>,
       )
     }
-    // Host-side informational line ("Reconnected.", "Session resumed…") — always last.
-    if (tab.notice) nodes.push(<div class="notice-line" key="tab-notice">{tab.notice}</div>)
+    // Host-side informational line ("Reconnected.", "Session resumed…") — always last
+    // (unless the composer shows it under its skeleton).
+    if (tab.notice && !pickersWaiting) nodes.push(<div class="notice-line" key="tab-notice">{tab.notice}</div>)
     if (nodes.length === 0) {
       nodes.push(
         <div class="empty" key="empty">
@@ -366,7 +372,9 @@ export default function App({ vscode, subscribe }) {
         busy={busy}
         runtimeLabel={runtimeLabel}
         pickerRequest={state.ui.pickerRequest}
+        settings={state.settings}
         changedFiles={changedFiles}
+        activeFile={activeFile}
         onOpenChanged={() => changedFiles[0] && post({ type: FROM_WEBVIEW.OPEN_FILE, path: changedFiles[0].path })}
         bridge={runtime?.bridge ?? null}
         onDraft={setDraft}
@@ -374,6 +382,7 @@ export default function App({ vscode, subscribe }) {
         onCancel={() => tabId && post({ type: FROM_WEBVIEW.CANCEL, tabId })}
         onConfig={(configId, value) => tabId && post({ type: FROM_WEBVIEW.SET_CONFIG, tabId, configId, value })}
         onNewSession={() => post({ type: FROM_WEBVIEW.NEW_SESSION })}
+        onSetAttach={(attach) => tabId && post({ type: FROM_WEBVIEW.SET_ATTACH_ACTIVE_FILE, tabId, attach })}
       />
       {state.ui.sessionPickerOpen && (
         <SessionPicker

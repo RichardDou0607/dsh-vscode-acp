@@ -49,7 +49,10 @@ Install the VSIX with `code --install-extension dsh-vscode-acp-0.4.0.vsix`, then
 view — it lives in the **Secondary Side Bar** on the right (top-right "DSH" icon). One compact
 header: the current session's title (click to switch or close open sessions), **+** for a new
 session and a **history** button listing every session across all folders; model / reasoning
-pickers are usable the moment a session is created. The same **DSH icon also sits in the editor
+pickers are usable the moment a session is created (a cached model list shows instantly while the
+runtime connects, and a model chosen before the session exists is applied as soon as it does). The
+composer shows the **current file** as a chip (⧉ selection lines too) — remove it with × to keep the
+file out of that session, Claude Code style. The same **DSH icon also sits in the editor
 title bar, top right** (where Claude Code puts its button) — it shows even when the Secondary Side
 Bar is hidden and opens it; hide it with `dshAcp.hideTitleBarButton`. For development press F5
 ("Run Extension").
@@ -102,6 +105,7 @@ cards in the chat. Enable it (additive, reversible) with two commands — see
 | `dshAcp.permissionMode` | `ask` | `ask`: every sandbox escalation shows a card; `allowSameKind`: once you allow a tool, that tool title is auto-allowed for the session; `auto`: **nothing is asked** — explicit opt-in with a persistent warning banner |
 | `dshAcp.ideMcpPort` | `47321` | Preferred loopback port for the IDE MCP server (random fallback when busy — e.g. a second VS Code instance) |
 | `dshAcp.attachOpenFile` / `dshAcp.attachSelection` | `true` | Append `<ide_opened_file>` / `<ide_selection>` to every prompt |
+| `dshAcp.attachFileContent` | `true` | Inline the active file's content inside the `<ide_opened_file>` attachment (Claude Code style "add this file to the session"); files above `dshAcp.attachFileContentMaxLines` (400) are attached by path only |
 | `dshAcp.traceProtocol` | `false` | Redacted ACP wire trace in the "DSH (ACP)" output channel; toggling takes effect immediately |
 | `dshAcp.uiLanguage` | `auto` | UI language for chat, banners, tree and quick picks: `auto` follows VS Code's display language (zh* → 简体中文), or force `en` / `zh-CN`; takes effect immediately |
 | `dshAcp.theme` | `auto` | Chat theme: `auto` follows the VS Code theme kind (dark = DSH black `#151517`, light = DSH white), or force `dark` / `light`. The header's sun/moon button writes this setting |

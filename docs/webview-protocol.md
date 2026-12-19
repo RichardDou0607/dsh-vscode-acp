@@ -28,6 +28,7 @@ via `acquireVsCodeApi()` once. `dev.html` runs without VS Code and installs a mo
 | `bannerAction` | `{ id }` | a runtime-banner button was clicked; `id` is a `BANNER_ACTION` (`install` / `npx` / `reconnect` / `logs`) |
 | `answerQuestion` | `{ tabId, requestId, answers: [{ id, selected: string[], custom? }] }` | answer a companion-forwarded agent question (one item per question of the request) |
 | `setTheme` | `{ theme: 'auto' \| 'dark' \| 'light' }` | header sun/moon button; the host persists `dshAcp.theme` and answers with a new `snapshot` (`settings.theme`) |
+| `setAttachActiveFile` | `{ tabId, attach: boolean }` | the composer's "current file" chip × / re-enable; per tab (`tab.attachActiveFile`) |
 
 Slash commands (`/new`, `/resume`, `/close`, `/model`, `/effort`, `/cancel`) are
 parsed **inside the webview** and mapped onto the messages above; the host never
@@ -44,6 +45,7 @@ sees slash text.
 | `closed` | `{ tabId }` | a tab was closed host-side (command palette, tree) |
 | `activeTab` | `{ tabId }` | active tab changed host-side |
 | `toast` | `{ level: 'info' \| 'warn' \| 'error', text }` | transient notice |
+| `activeFile` | `{ activeFile }` | the active editor changed: `{ path, line, hasSelection, selectionLines, lines, bytes } \| null` (null = no editor / outside the workspace); also in `snapshot.settings.activeFile` |
 
 Messages are **state, not deltas**: the UI renders `tab` objects as given and
 keeps only UI-local state (input draft, collapsed thoughts, open tool cards) keyed
@@ -89,12 +91,14 @@ tab = {
   usage: { used: number, size: number },
   config: { options: configOption[], model: string, effort: string },  // current values
   error: null | string,          // human-readable, already localized by host
-  notice: null | string,         // host-side info line ("Reconnected.", "Session resumed…"); cleared by the next user message
+  notice: null | string,         // host-side info line ("Reconnected.", "Connecting to the runtime to load the model list…"); cleared by the next user message
+  pendingConfig: { model?: string, reasoning_effort?: string },  // chosen before the session existed; applied right after creation
+  attachActiveFile: boolean,     // whether prompts from this tab carry the active editor file (composer chip)
   lastStopReason: null | 'end_turn' | 'max_tokens' | 'refusal' | 'cancelled',
 }
 
 item =
-  | { kind: 'user',      id, text }
+  | { kind: 'user',      id, text, attachments?: [{ path, lines: number | null, kind: 'file' | 'selection' }] }  // markers under the bubble (Claude Code style)
   | { kind: 'assistant', id, messageId, text, partial: boolean }   // partial = still streaming chunks with this messageId
   | { kind: 'thought',   id, messageId, text, partial: boolean }
   | { kind: 'tool',      id, toolCallId, title, status: 'in_progress' | 'completed' | 'failed',
@@ -140,12 +144,18 @@ runtime.bridge = 'unavailable' | 'disconnected' | 'connected'   // companion plu
 
 configOption = { id: 'model' | 'reasoning_effort', name, currentValue,
                  options: [{ value, name, description?, group?, groupName? }] }  // groups flattened
+// Pickers: use `tab.config.options` when non-empty; otherwise fall back to `settings.cachedConfigOptions`
+// (marked "cached" visually) and show `tab.pendingConfig` values as the current selection. Selecting
+// always posts `setConfig`; the host queues it until the session exists.
 
 sessions = [{ sessionId, cwd, folder, title, open: boolean, updatedAt: number | null }]
 // Global history (every workspace folder the extension has seen): open = already a tab (switch to it
 // with setActiveTab), otherwise resumeSession(sessionId). `folder` = basename(cwd) for grouping.
 
-settings = { locale: string, theme: 'auto' | 'dark' | 'light', permissionMode: 'ask' | 'allowSameKind' | 'auto', attachOpenFile: boolean, attachSelection: boolean }
+settings = { locale: string, theme: 'auto' | 'dark' | 'light',
+  cachedConfigOptions: configOption[] | null,   // last model/effort list seen from this runtime version → instant pickers
+  activeFile: { path, line, hasSelection, lines, bytes } | null,
+  permissionMode: 'ask' | 'allowSameKind' | 'auto', attachOpenFile: boolean, attachSelection: boolean }
 // locale: VS Code display language (BCP-47); the UI treats zh* as Chinese, anything else as English.
 ```
 
