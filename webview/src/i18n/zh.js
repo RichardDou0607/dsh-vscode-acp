@@ -16,6 +16,10 @@ export default {
   'header.newSession': '新会话',
   'header.history': '历史',
   'header.currentSession': '当前会话：{title}',
+  'header.theme': '主题：{mode}（点击切换）',
+  'theme.dark': '深色',
+  'theme.light': '浅色',
+  'theme.auto': '跟随 VS Code',
   // stream + empty states
   'app.streamLabel': '对话',
   'app.noSession': '还没有会话。',

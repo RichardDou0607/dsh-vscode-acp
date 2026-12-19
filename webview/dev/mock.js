@@ -385,7 +385,7 @@
     { sessionId: 'sess-4a', cwd: '/Users/richard_dou/Desktop/插件工厂/research', folder: 'research', title: 'Software engineering standards', open: false, updatedAt: at(12 * DAY) },
   ]
   // Resuming a closed session moves it into a tab (open = true).
-  let settings = { permissionMode: 'ask', attachOpenFile: true, attachSelection: true, locale: 'en' }
+  let settings = { permissionMode: 'ask', attachOpenFile: true, attachSelection: true, locale: 'en', theme: 'auto' }
 
   // ---------------------------------------------------------------------------
   // Transport
@@ -603,6 +603,14 @@
       case 'openFile':
         toast('info', `openFile ${msg.path}${msg.line ? `:${msg.line}` : ''}`)
         break
+      case 'setTheme': {
+        // Host persists dshAcp.theme and answers with a fresh snapshot; log the effective theme.
+        settings = { ...settings, theme: msg.theme }
+        const effective = settings.theme === 'auto' ? (document.body.dataset.vscodeThemeKind === 'dark' ? 'dark' : 'light') : settings.theme
+        record('⚙', { type: 'theme', setting: settings.theme, effective })
+        snapshot()
+        break
+      }
       case 'bannerAction':
         if (msg.id === 'reconnect') {
           runtime = { ...runtime, state: 'ready', attempt: 0, version: '0.3.0-rc.4', source: 'desktop', banner: null }

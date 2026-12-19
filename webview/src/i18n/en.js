@@ -16,6 +16,10 @@ export default {
   'header.newSession': 'New session',
   'header.history': 'History',
   'header.currentSession': 'Current session: {title}',
+  'header.theme': 'Theme: {mode} (click to toggle)',
+  'theme.dark': 'Dark',
+  'theme.light': 'Light',
+  'theme.auto': 'Follows VS Code',
   // stream + empty states
   'app.streamLabel': 'Conversation',
   'app.noSession': 'No session yet.',

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks'
-import { FROM_HOST, FROM_WEBVIEW, QUESTION_STATUS, RUNTIME_STATE, TAB_STATUS } from '../../src/shared/protocol.js'
+import { FROM_HOST, FROM_WEBVIEW, QUESTION_STATUS, RUNTIME_STATE, TAB_STATUS, THEME } from '../../src/shared/protocol.js'
 import { UI, activeTab as selectActiveTab, draftOf, initialState, isThoughtCollapsed, isToolExpanded, reducer } from './state.js'
 import { parseSlash } from './slash.js'
 import { I18nContext, normalizeLocale, setLocale, translate } from './i18n/index.js'
@@ -47,6 +47,16 @@ export default function App({ vscode, subscribe }) {
   const locale = normalizeLocale(state.settings?.locale)
   setLocale(locale) // module-level copy for callers outside the tree (main.jsx, tests)
   const t = (key, params) => translate(locale, key, params)
+
+  // Effective theme: the persisted setting when explicit, otherwise VS Code's theme kind
+  // (observed live). Written as data-dsh-theme on the wrapper (declaratively) and on <html>
+  // (before paint) so body/scrollbars follow; the token blocks key off that attribute.
+  const vscodeKind = useVscodeThemeKind()
+  const themeSetting = state.settings?.theme ?? THEME.AUTO
+  const effectiveTheme = themeSetting === THEME.DARK || themeSetting === THEME.LIGHT ? themeSetting : vscodeKind
+  useLayoutEffect(() => {
+    document.documentElement.dataset.dshTheme = effectiveTheme
+  }, [effectiveTheme])
 
   useEffect(() => subscribe((msg) => dispatch({ type: UI.HOST_MESSAGE, msg })), [subscribe])
 
@@ -311,10 +321,13 @@ export default function App({ vscode, subscribe }) {
 
   return (
     <I18nContext.Provider value={locale}>
-    <div class="app">
+    <div class="app" data-dsh-theme={effectiveTheme}>
       <Header
         tabs={state.tabs}
         activeTabId={tabId}
+        theme={effectiveTheme}
+        themeSetting={themeSetting}
+        onToggleTheme={() => post({ type: FROM_WEBVIEW.SET_THEME, theme: effectiveTheme === THEME.DARK ? THEME.LIGHT : THEME.DARK })}
         onNewSession={() => post({ type: FROM_WEBVIEW.NEW_SESSION })}
         onOpenHistory={() => dispatch({ type: UI.SET_SESSION_PICKER, open: true })}
       />
@@ -377,6 +390,20 @@ export default function App({ vscode, subscribe }) {
     </div>
     </I18nContext.Provider>
   )
+}
+
+/** VS Code's theme kind, live: re-read when VS Code switches themes while the setting is 'auto'. */
+function useVscodeThemeKind() {
+  const read = () => (document.body?.dataset.vscodeThemeKind === 'dark' || document.body?.classList.contains('vscode-dark') ? THEME.DARK : THEME.LIGHT)
+  const [kind, setKind] = useState(read)
+  useEffect(() => {
+    const update = () => setKind(read())
+    update()
+    const observer = new MutationObserver(update)
+    observer.observe(document.body, { attributes: true, attributeFilter: ['data-vscode-theme-kind', 'class'] })
+    return () => observer.disconnect()
+  }, [])
+  return kind
 }
 
 /** Drafts saved through `vscode.setState` before a dispose/restore come back as-is. */

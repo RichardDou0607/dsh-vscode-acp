@@ -4,13 +4,14 @@
  * Colors: every component rule uses a --dsw-* custom property. Their values come from
  * docs/dsh-theme-tokens.json (240 resolved tokens × light/dark, extracted from the DSH
  * client theme); the two blocks below map the names this stylesheet uses. The radius /
- * shadow / primary-text values are not in the token file and are defined locally.
+ * shadow / primary-text values are not in the token file and are defined locally; a few
+ * light values are darkened locally so muted text, borders and code read on white (AA).
  * --vscode-* is still used for fonts only. Spacing stays on a 4px grid; transitions are
  * 120ms. No inline `style` attributes anywhere (the webview CSP has no 'unsafe-inline').
  *
- * VS Code sets data-vscode-theme-kind on <body>; the dev harness toggles the same
- * attribute, so the dark block matches the attribute wherever it lives, and :root holds
- * the light values as the default.
+ * Theme key: App resolves settings.theme ('auto' → VS Code's body[data-vscode-theme-kind])
+ * and writes data-dsh-theme="dark|light" on <html> and #root. :root carries the light values
+ * as the default; before the first snapshot the body's VS Code kind is the fallback.
  */
 
 @font-face {
@@ -39,7 +40,10 @@
 
 /* ---------- DSH design tokens (values from docs/dsh-theme-tokens.json) ---------- */
 
-:root, [data-vscode-theme-kind="light"] {
+/* light: token values, with local polish for AA on white + visible hairlines (the DSH client
+   tunes these for its own surfaces); see the report for the contrast numbers */
+:root,
+:root[data-dsh-theme="light"] {
   --dsw-bg-base: rgb(255, 255, 255);
   --dsw-bg-layer-1: rgb(255, 255, 255);
   --dsw-bg-layer-2: rgb(255, 255, 255);
@@ -47,15 +51,15 @@
   --dsw-border-l2: rgba(0, 0, 0, 0.1);
   --dsw-label-primary: rgb(15, 17, 21);
   --dsw-label-secondary: rgb(97, 102, 107);
-  --dsw-label-tertiary: rgb(129, 133, 140);
-  --dsw-label-caption: rgb(173, 178, 184);
-  --dsw-interactive-bg-hover: rgba(38, 49, 72, 0.06);
+  --dsw-label-tertiary: rgb(100, 105, 112); /* token 129,133,140 → 4.0:1 on white */
+  --dsw-label-caption: rgb(112, 116, 123); /* token 173,178,184 → 2.2:1 on white */
+  --dsw-interactive-bg-hover: rgba(38, 49, 72, 0.08);
   --dsw-specific-bubble: rgb(237, 243, 254);
   --dsw-bubble-highlight: rgb(211, 226, 255);
-  --dsw-markdown-inline-code: rgb(250, 250, 250);
+  --dsw-markdown-inline-code: rgb(241, 243, 245); /* token 250,250,250 is invisible on white */
   --dsw-markdown-code-block: rgb(249, 250, 251);
-  --dsw-link: rgb(65, 118, 230);
-  --dsw-brand: rgb(65, 118, 230);
+  --dsw-link: rgb(53, 99, 207); /* token 65,118,230 → 4.2:1 on white */
+  --dsw-brand: rgb(53, 99, 207);
   --dsw-card-fill: rgb(250, 250, 250);
   --dsw-card-fill-hover: rgb(245, 245, 245);
   --dsw-button-primary-fill: rgb(15, 17, 21);
@@ -63,16 +67,20 @@
   --dsw-button-ghost-active-fill: rgb(235, 238, 242);
   --dsw-button-ghost-active-hover: rgb(233, 236, 242);
   --dsw-tooltip-bg: rgb(44, 44, 46);
-  --dsw-state-error: rgb(236, 19, 19);
-  --dsw-state-success: rgb(34, 197, 94);
-  --dsw-state-warn: rgb(245, 158, 11);
+  --dsw-state-error: rgb(220, 18, 18); /* token 236,19,19 → 4.50:1 on white */
+  --dsw-state-success: rgb(21, 128, 61); /* token 34,197,94 → 2.2:1 on white */
+  --dsw-state-warn: rgb(160, 98, 8); /* token 245,158,11 → 2.1:1 on white */
   --dsw-button-primary-text: rgb(255, 255, 255);
+  --dsw-card-border: rgba(0, 0, 0, 0.1); /* = border-l2: the l1 token is nearly invisible on white */
+  --dsw-hairline: rgba(0, 0, 0, 0.1);
+  --dsw-skeleton-fill: rgba(0, 0, 0, 0.08);
   --dsw-shadow-lv1: 0 1px 2px rgba(15, 17, 21, 0.06), 0 4px 12px rgba(15, 17, 21, 0.06);
   --dsw-shadow-lv2: 0 8px 28px rgba(15, 17, 21, 0.12);
   --dsw-radius-xs: 4px; --dsw-radius-sm: 6px; --dsw-radius-md: 8px; --dsw-radius-lg: 12px; --dsw-radius-xl: 16px; --dsw-radius-panel: 12px;
 }
 
-[data-vscode-theme-kind="dark"] {
+:root[data-dsh-theme="dark"],
+html:not([data-dsh-theme]) body[data-vscode-theme-kind="dark"] {
   --dsw-bg-base: rgb(21, 21, 23);
   --dsw-bg-layer-1: rgb(35, 35, 36);
   --dsw-bg-layer-2: rgb(44, 44, 46);
@@ -100,6 +108,9 @@
   --dsw-state-success: rgb(34, 197, 94);
   --dsw-state-warn: rgb(245, 158, 11);
   --dsw-button-primary-text: rgb(15, 17, 21);
+  --dsw-card-border: rgba(255, 255, 255, 0.06);
+  --dsw-hairline: rgba(255, 255, 255, 0.06);
+  --dsw-skeleton-fill: rgba(255, 255, 255, 0.08);
   --dsw-shadow-lv1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 12px rgba(0, 0, 0, 0.3);
   --dsw-shadow-lv2: 0 8px 28px rgba(0, 0, 0, 0.5);
   --dsw-radius-xs: 4px; --dsw-radius-sm: 6px; --dsw-radius-md: 8px; --dsw-radius-lg: 12px; --dsw-radius-xl: 16px; --dsw-radius-panel: 12px;
@@ -364,7 +375,7 @@ a:hover {
   height: 40px;
   padding: 0 8px 0 12px;
   overflow: hidden; /* nothing may ever paint outside the row */
-  border-bottom: 1px solid var(--dsw-border-l1);
+  border-bottom: 1px solid var(--dsw-hairline);
   background: var(--dsw-bg-base);
 }
 
@@ -379,11 +390,11 @@ a:hover {
   user-select: none;
 }
 
-/* current session title: ghost button, ellipsized, never wider than ~55% of the row */
+/* current session title: ghost button, ellipsized, never wider than ~45% of the row */
 .header-title {
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 55%;
+  max-width: 45%;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -451,7 +462,7 @@ a:hover {
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--dsw-border-l1);
+  border-bottom: 1px solid var(--dsw-hairline);
   background: var(--dsw-bg-layer-1);
   color: var(--dsw-label-secondary);
 }
@@ -559,7 +570,7 @@ a:hover {
 .codeblock {
   margin: 8px 0;
   max-width: 100%;
-  border: 1px solid var(--dsw-border-l1);
+  border: 1px solid var(--dsw-card-border);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-markdown-code-block);
   overflow: hidden;
@@ -577,7 +588,7 @@ a:hover {
   padding: 0 12px;
   height: 24px;
   align-items: center;
-  border-bottom: 1px solid var(--dsw-border-l1);
+  border-bottom: 1px solid var(--dsw-hairline);
   color: var(--dsw-label-caption);
   font-family: var(--vscode-editor-font-family);
   font-size: var(--vscode-editor-font-size);
@@ -611,7 +622,7 @@ a:hover {
 
 .tool-card {
   min-width: 0;
-  border: 1px solid var(--dsw-border-l1);
+  border: 1px solid var(--dsw-card-border);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-card-fill);
 }
@@ -688,7 +699,7 @@ a:hover {
   min-height: 0;
   overflow-y: auto;
   padding: 8px 16px;
-  border-top: 1px solid var(--dsw-border-l1);
+  border-top: 1px solid var(--dsw-hairline);
 }
 
 .perm-card,
@@ -698,7 +709,7 @@ a:hover {
   flex-direction: column;
   gap: 8px;
   padding: 12px;
-  border: 1px solid var(--dsw-border-l1);
+  border: 1px solid var(--dsw-card-border);
   border-left: 2px solid var(--dsw-brand);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-card-fill);
@@ -777,7 +788,7 @@ a:hover {
   max-height: 45vh;
   overflow-y: auto;
   padding: 8px 16px;
-  border-top: 1px solid var(--dsw-border-l1);
+  border-top: 1px solid var(--dsw-hairline);
 }
 
 /* Sticky copies never push the composer out of the webview: tall cards (and stacks of
@@ -931,7 +942,7 @@ a:hover {
 
 .notice {
   padding: 8px 12px;
-  border: 1px solid var(--dsw-border-l1);
+  border: 1px solid var(--dsw-card-border);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-card-fill);
   color: var(--dsw-label-secondary);
@@ -967,7 +978,7 @@ a:hover {
   align-items: flex-start;
   gap: 8px;
   padding: 4px 4px 4px 12px;
-  border: 1px solid var(--dsw-border-l1);
+  border: 1px solid var(--dsw-card-border);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-card-fill);
   box-shadow: var(--dsw-shadow-lv1);
@@ -1022,7 +1033,7 @@ a:hover {
   flex-direction: column;
   gap: 8px;
   padding: 8px 16px 12px;
-  border-top: 1px solid var(--dsw-border-l1);
+  border-top: 1px solid var(--dsw-hairline);
   background: transparent;
 }
 
@@ -1161,7 +1172,7 @@ a:hover {
   width: 72px;
   height: 12px;
   border-radius: var(--dsw-radius-xs);
-  background: var(--dsw-interactive-bg-hover);
+  background: var(--dsw-skeleton-fill);
   animation: skeleton 1.2s ease-in-out infinite;
 }
 
@@ -1245,7 +1256,7 @@ a:hover {
   max-height: 240px;
   padding: 4px;
   overflow-y: auto;
-  border: 1px solid var(--dsw-border-l1);
+  border: 1px solid var(--dsw-card-border);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-bg-layer-1);
   box-shadow: var(--dsw-shadow-lv2);
@@ -1302,7 +1313,7 @@ a:hover {
   max-height: 100%;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--dsw-border-l1);
+  border: 1px solid var(--dsw-card-border);
   border-radius: var(--dsw-radius-panel);
   background: var(--dsw-bg-layer-1);
   box-shadow: var(--dsw-shadow-lv2);
