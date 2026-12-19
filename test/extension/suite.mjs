@@ -11,7 +11,10 @@
  *   6. kill dsh → runtime `reconnecting` with banner → `ready` again → tab resumed
  */
 import * as vscode from 'vscode'
-import { writeFileSync } from 'node:fs'
+import { writeFileSync, mkdtempSync, symlinkSync, existsSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { dirname, join } from 'node:path'
+import { homedir } from 'node:os'
 
 const RESULT = process.env.DSH_SMOKE_RESULT
 // Mirrors src/shared/protocol.js (inlined so the suite has no relative imports inside the host loader).
@@ -433,6 +436,80 @@ export async function run() {
       const tool = controller.tabs.get(bound.tabId).items.slice(from).filter((i) => i.kind === 'tool').find((t) => /getDiagnostics/i.test(t.title))
       if (!tool) throw new Error('IDE tools did not come back after restoring the real runtime')
       return { version: controller.runtime.version, resumedTabId: bound.tabId, toolTitle: tool.title }
+    })
+
+    // ───────────────────────── Phase 4: companion plugin (elicitation + changes) ─────────────────────────
+    // Everything runs in an ISOLATED DSH_HOME (derived profile + linked bundle); the user's profiles are untouched.
+    const bundleDir = vscode.Uri.joinPath(exports.context.extensionUri, 'companion', 'dsh-vscode-bridge').fsPath
+    const isolatedHome = await step('isolated DSH_HOME: derive profile "vscode" from acp and link the companion bundle', async () => {
+      const home = mkdtempSync(join(dirname(process.env.DSH_SMOKE_RESULT ?? join(homedir(), '.dsh-smoke-fallback')), 'dsh-home-'))
+      // Credentials live in $DSH_HOME/.credentials.yaml (mode 600) — link, never copy; nothing here writes them.
+      for (const name of ['.credentials.yaml', '.env', 'llm-deepseek']) {
+        const src = join(homedir(), '.dsh', name)
+        if (existsSync(src)) symlinkSync(src, join(home, name))
+      }
+      const env = { ...process.env, DSH_HOME: home }
+      delete env.FAKE_CAPS
+      execFileSync('dsh', ['--profile', 'vscode', '--from-default-profile', 'acp'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+      execFileSync('dsh', ['plugin', '--profile', 'vscode', 'add', bundleDir], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+      const dump = execFileSync('dsh', ['--profile', 'vscode', '--dump-config'], { env, encoding: 'utf8' })
+      for (const row of ['- id: tool-ask-user', '- id: dsh-vscode-bridge']) if (!dump.includes(row)) throw new Error(`${row} missing from the derived profile`)
+      return { home, bundleDir }
+    })
+
+    await step('companion connects over the sidecar: profile vscode + DSH_HOME → runtime.bridge = connected', async () => {
+      const previousHome = process.env.DSH_HOME
+      process.env.DSH_HOME = isolatedHome.home
+      try {
+        await cfg.update('profile', 'vscode', vscode.ConfigurationTarget.Global)
+        await controller.stop()
+        await controller.start()
+        await waitFor(() => controller.runtime.state === 'ready', { label: 'vscode profile ready', timeoutMs: 90_000 })
+        await waitFor(() => controller.runtime.bridge === 'connected', { label: 'companion connected', timeoutMs: 30_000 })
+        return { bridge: controller.runtime.bridge, url: controller.bridge.url, version: controller.runtime.version }
+      } finally { if (previousHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = previousHome }
+    })
+
+    const qTab = await step('ask_user_question: the question reaches the tab as an open card, the answer flows back, the agent continues', async () => {
+      const id = controller.newSession()
+      const from = controller.tabs.get(id).items.length
+      const turn = controller.sendPrompt(id, '请使用 ask_user_question 工具问我一个问题：question 为 "Which color do you prefer?"，options 为 Red、Green、Blue（单选，不要 timeout 参数）。拿到我的回答后，用一句话复述我选的颜色。')
+      // A brand-new tab awaits session/new before the turn starts; wait for the turn to actually begin.
+      await waitFor(() => controller.tabs.get(id).inFlight, { label: 'turn to start', timeoutMs: 60_000 })
+      await waitFor(() => controller.tabs.get(id).questions.some((q) => q.status === 'open') || (!controller.tabs.get(id).inFlight), { label: 'question card', timeoutMs: 120_000 })
+      const question = controller.tabs.get(id).questions.find((q) => q.status === 'open')
+      if (!question) {
+        const t = controller.tabs.get(id)
+        const reply = t.items.filter((i) => i.kind === 'assistant').at(-1)?.text ?? ''
+        throw new Error(`no question arrived; tools=${titlesOf(id)}; status=${t.status}; error=${t.error}; reply=${JSON.stringify(reply.slice(0, 300))}; bridge=${controller.runtime.bridge}`)
+      }
+      const item = question.questions[0]
+      const green = (item.options ?? []).find((o) => /green/i.test(o.label))
+      const selected = green ? [green.label] : [item.options[0].label]
+      const delivered = controller.answerQuestion(id, question.requestId, [{ id: item.id, selected }])
+      if (!delivered) throw new Error('answer was not delivered to the companion')
+      await turn
+      await waitFor(() => !controller.tabs.get(id).inFlight, { label: 'question turn to finish', timeoutMs: 120_000 })
+      const tab = controller.tabs.get(id)
+      const tool = tab.items.slice(from).filter((i) => i.kind === 'tool').find((t) => /ask_user_question/i.test(t.title))
+      if (!tool) throw new Error(`no ask_user_question tool card; tools=${titlesOf(id)}`)
+      if (tool.status !== 'completed' || tool.cancelled) throw new Error(`ask_user_question did not complete: ${tool.status} ${tool.output.join('')}`)
+      if (tab.questions.find((q) => q.requestId === question.requestId)?.status !== 'answered') throw new Error('question not marked answered')
+      const reply = tab.items.filter((i) => i.kind === 'assistant').at(-1)?.text ?? ''
+      if (!/green|绿/i.test(reply)) throw new Error(`reply does not mention the chosen color: ${reply.slice(0, 200)}`)
+      return { requestId: question.requestId, question: item.question, options: item.options?.map((o) => o.label), selected, toolStatus: tool.status, reply: reply.slice(0, 120) }
+    })
+
+    await step('back on the acp profile: no companion, bridge disconnected, chat still works (plain behaviour preserved)', async () => {
+      await cfg.update('profile', 'acp', vscode.ConfigurationTarget.Global)
+      await controller.stop()
+      await controller.start()
+      await waitFor(() => controller.runtime.state === 'ready', { label: 'acp profile ready', timeoutMs: 90_000 })
+      const id = controller.newSession()
+      await controller.sendPrompt(id, '只回复 ok')
+      await waitFor(() => !controller.tabs.get(id).inFlight, { label: 'acp turn', timeoutMs: 60_000 })
+      if (controller.runtime.bridge === 'connected') throw new Error('bridge should be disconnected without the companion plugin')
+      return { bridge: controller.runtime.bridge, version: controller.runtime.version }
     })
 
     report.ok = true

@@ -7,8 +7,9 @@ The extension owns the runtime as a child process and exposes a small loopback
 MCP server so the agent can use the editor: diagnostics, open editors, open files,
 and **native diff review** of proposed edits (nothing is written until you accept).
 
-Status: **Phases 1–3 complete (MVP, IDE integration, hardening)** — verified on VS Code 1.151
-against DSH 0.3.0-rc.4, with the ACP contract regression green on both 0.3.0-rc.3 and 0.3.0-rc.4.
+Status: **Phases 1–4 complete (MVP, IDE integration, hardening, companion plugin for agent
+questions)** — verified on VS Code 1.151 against DSH 0.3.0-rc.4, with the ACP contract regression
+green on both 0.3.0-rc.3 and 0.3.0-rc.4.
 Design, decisions and the phased plan live in [PLAN.md](./PLAN.md); the host↔UI message contract is
 [docs/webview-protocol.md](./docs/webview-protocol.md); help for users is
 [docs/troubleshooting.md](./docs/troubleshooting.md); building/releasing is [docs/packaging.md](./docs/packaging.md).
@@ -73,6 +74,14 @@ Run it against several builds with `npm run contract:matrix -- --npx 0.3.0-rc.3`
 
 Current matrix: **rc.4 (local) 21/21 · rc.3 (npx) 21/21**.
 
+## Agent questions (Phase 4, optional)
+
+ACP has no elicitation, so by default the agent can only ask in prose. The companion plugin
+[`companion/dsh-vscode-bridge`](./companion/dsh-vscode-bridge) adds the `ask_user_question` tool to a
+**derived** profile and forwards questions to the extension over a loopback WebSocket; they render as
+cards in the chat. Enable it (additive, reversible) with two commands — see
+[docs/companion.md](./docs/companion.md).
+
 ## Settings
 
 | Setting | Default | Meaning |
@@ -93,6 +102,9 @@ Current matrix: **rc.4 (local) 21/21 · rc.3 (npx) 21/21**.
 - Images are disabled in the `acp` profile (`promptCapabilities.image:false`).
 - `acp` profile has the factory tool stack only (user plugins are not mounted — D-7).
 - Resumed sessions do not replay earlier messages; the transcript stays in `~/.dsh`.
+- Agent questions need the companion plugin (above); without it the composer hint says
+  *questions unavailable*. Changed-file notifications are not available in ACP profiles (the
+  recorder needs a desktop-only service).
 - DSH's MCP tool calls time out after 60 s, hence the `DIFF_PENDING` / `getDiffResult` dance for
   slow reviews; asking the runtime to wait longer is an upstream (Phase 4-A) item.
 - The agent decides whether to use `openDiff` (the tool description steers it); DSH's own file

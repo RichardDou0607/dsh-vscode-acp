@@ -26,6 +26,7 @@ via `acquireVsCodeApi()` once. `dev.html` runs without VS Code and installs a mo
 | `openFile` | `{ path, line? }` | user clicked a file path in a message |
 | `refreshSessions` | — | re-run `session/list` |
 | `bannerAction` | `{ id }` | a runtime-banner button was clicked; `id` is a `BANNER_ACTION` (`install` / `npx` / `reconnect` / `logs`) |
+| `answerQuestion` | `{ tabId, requestId, answers: [{ id, selected: string[], custom? }] }` | answer a companion-forwarded agent question (one item per question of the request) |
 
 Slash commands (`/new`, `/resume`, `/close`, `/model`, `/effort`, `/cancel`) are
 parsed **inside the webview** and mapped onto the messages above; the host never
@@ -72,6 +73,8 @@ tab = {
   status: 'idle' | 'streaming' | 'awaiting_permission' | 'error' | 'disconnected',
   items: item[],
   permissions: permission[],     // pending approvals (1 at a time in practice)
+  questions: question[],          // agent questions forwarded by the companion plugin (Phase 4); 1 open at a time in practice
+  changedFiles: { path: string, display: string }[],  // latest workspace/changes summary for this session (last wins)
   usage: { used: number, size: number },
   config: { options: configOption[], model: string, effort: string },  // current values
   error: null | string,          // human-readable, already localized by host
@@ -95,6 +98,29 @@ permission = {
   input: string | null,
   options: [{ optionId, kind: 'allow_once' | 'reject_once', name }],
 }
+
+// The agent called ask_user_question; the companion plugin forwarded it and waits for `answerQuestion`.
+question = {
+  requestId: string,            // correlates the answer with the companion
+  callId: string | null,        // tool call id (timed asks)
+  status: 'open' | 'answered' | 'expired',   // expired = the runtime's timed wait ended; keep it visible, no longer answerable here
+  intent: null | { kind: 'approval' | 'plan-review', approve: string, reject?: string, remember?: {...}, display?: {...} },
+  questions: [{
+    id: string,                 // echo in answers[].id
+    question: string,
+    detail: string | null,      // markdown; for plan-review it is the plan
+    header: string | null,
+    options: { label: string, description: string | null }[],
+    multiSelect: boolean,
+  }],
+  answer: [{ id, selected: string[], custom? }] | null,   // what was sent
+}
+
+Intent answers follow DSH's own contract: `intent.approve` / `intent.reject` and, for approval,
+`intent.remember.approve` / `.reject` are option labels — "remember" is expressed by selecting the
+remember variant instead of the plain action label (no extra wire field).
+
+runtime.bridge = 'unavailable' | 'disconnected' | 'connected'   // companion plugin reachability (questions/changes)
 
 configOption = { id: 'model' | 'reasoning_effort', name, currentValue,
                  options: [{ value, name, description?, group?, groupName? }] }  // groups flattened

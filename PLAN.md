@@ -7,6 +7,7 @@
 > **Phase 1 已完成（2026-12-19，分支 `feat/mvp-extension`）**：扩展宿主烟测 8/8 在真实 VS Code 1.151 + dsh 0.3.0-rc.4 上通过（见 §5 Phase 1 末尾的"实施记录"）。
 > **Phase 2 已完成（2026-12-19，分支 `feat/ide-mcp-server`）**：扩展宿主烟测 18/18（Phase 1 的 8 步 + Phase 2 的 10 步），契约回归 21/21（新增 resume-mcp 探针）。关键发现：`session/resume` 必须重传 `mcpServers` 才能重挂 IDE 工具（见 §5 Phase 2 末尾）。
 > **Phase 3 已完成（2026-12-19，分支 `feat/hardening`，tag `v0.1.0`）**：契约矩阵 rc.4/rc.3 双绿，烟测 23/23（含降级矩阵与手动重连），长会话 1k 条 41 ms 渲染；见 §5 Phase 3 末尾。
+> **Phase 4（路线 B）已完成（2026-12-19，分支 `feat/companion-bridge`，tag `v0.2.0`）**：伴随插件 `dsh-vscode-bridge` + 扩展侧 `/bridge` WS 旁路，`ask_user_question` 在真实宿主里往返打通（烟测 27/27，契约新增 `companion` 套件）；`workspace/changes` 转发因记录器依赖桌面 `fs` 服务而推迟；见 §5 Phase 4 末尾与 [docs/companion.md](docs/companion.md)。
 
 ---
 
@@ -304,6 +305,16 @@ dsh-vscode-acp/
 | A. 上游贡献（推荐） | 给 `dsh-acp` 提 issue/PR：`session/update` 增加 elicitation（对齐 ACP 的 `session/request_input` 方向）与 changed-files 更新 | 零运行时复杂度；看官方节奏 |
 | B. 伴随 DSH 插件 | 写一个装进 acp profile 的插件，用 `webServer.registerUpgrade` 开回环 WS 旁路转发 `userQuestions`、`workspaceChanges`、`commands` | 要改 profile（需确认）；两套通道要同步 |
 | C. 接受限制 | 不支持提问卡片；需要时切到桌面端继续同一会话 | 零成本 |
+
+**实施记录（2026-12-19，`feat/companion-bridge`，路线 B）**
+
+- **探索结论**（cordis_inspect + asar 源码）：acp 模板组合了 `user-questions` **服务**（`ctx.userQuestions.ask()` → Agent 作用域的 `user-questions/request` waterfall，无应答者时 `NO_PROVIDER`），但**没有**组合 `dsh-tool-ask-user` **工具**行——模型在 acp 下看不到 `ask_user_question`。应答者的注册模式照搬官方 `dsh-cua-mcp`：在插件根 ctx 上 `ctx.on('user-questions/request', async (request, next) => …)`，根监听属于每个 Agent 作用域，不归自己管就 `next()`。
+- **伴随插件** `companion/dsh-vscode-bridge/`（零依赖，Node ≥ 22 全局 `WebSocket`）：bundle patch 同时 `insert` `tool-ask-user` 行与插件行；`apply()` 读环境变量 `DSH_VSCODE_BRIDGE_URL/TOKEN`，没有就静默；已连接时转发问题并 await 答案，`request.signal` abort（超时/取消）→ 发 `question-expired` 并以空批次结束悬挂的 waterfall；未连接 → `next()`（纯 acp 行为）。
+- **扩展侧** `src/bridge/server.js`：在 IDE MCP 的同一个 HTTP server 上处理 `/bridge` upgrade（`ws`），首帧 `hello{token}` 鉴权（4401 拒绝），路由 `question` / `question-expired` / `changes`，`answer` 回传。URL/token 经 `childEnv()` 交给子进程——**不走 `--patch`**（原稿写法会把 token 明文落盘，这里有意偏离）。controller：`tab.questions`、`tab.changedFiles`、`runtime.bridge`、`answerQuestion`；回合结束/断连时未答问题标 expired。
+- **webview**：`QuestionCard`（选项/多选/自由文本、approval/plan-review 意图、answered 摘要、expired 提示；内联 + 置顶两份副本，沿用审批卡的 IntersectionObserver 兜底）、变更文件芯片、bridge 提示；"记住"按 DSH 契约编码为选中 `intent.remember.approve|reject` 标签。
+- **验证**：探针 `spike/acp-probe-companion.mjs`（隔离 `DSH_HOME` 派生 profile、链接 bundle、bridge 服务端、真实 dsh 提问往返）纳入契约回归（`companion` 套件 3 条不变量）；集成测试 5 条（鉴权/路由/伴随客户端/`apply()` waterfall/未连接 next）；真实宿主烟测新增 4 步（隔离派生 → 伴随回连 → 提问卡片→回答→Agent 继续 → 切回 acp 无伴随），**27/27**；UI `layout_assert` 独立复核 PASS。
+- **有意未做**：`workspace/changes` 转发——记录器 `dsh-workspace-changes` 硬依赖桌面 `fs` 服务，acp 没有；插入该行后实测零事件（已从 bundle 移除，插件保留监听）。隔离验证时还发现并修正了 probe-kit `AgentProcess` 硬编码 `--profile acp` 的问题。
+- **环境变更控制**：全部验证在临时 `DSH_HOME` 完成（凭据目录符号链接、不复制）；装入用户真实 profile 需用户确认后执行（命令见 docs/companion.md）。
 
 ---
 
