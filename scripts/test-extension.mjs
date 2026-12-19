@@ -8,7 +8,7 @@
  *   DSH_SMOKE_SKIP_MCP=1 ...                   # (reserved)
  */
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync, readFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, basename } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -37,6 +37,11 @@ mkdirSync(workspace, { recursive: true })
 // `--installed`: verify the packaged VSIX instead of the development tree. The VSIX is unpacked and its
 // `extension/` folder is loaded verbatim (exactly the files `code --install-extension` deploys), with
 // zh-cn so the Chinese host strings are exercised on the real machine and real ~/.dsh.
+// Pre-seed the throwaway user-data-dir: a dedicated IDE MCP port so the test window never collides
+// with the user's own running VS Code (which may hold the preferred 47321), and English UI.
+mkdirSync(join(tmp, 'user-data', 'User'), { recursive: true })
+writeFileSync(join(tmp, 'user-data', 'User', 'settings.json'), JSON.stringify({ 'dshAcp.ideMcpPort': 47399, 'dshAcp.uiLanguage': 'en' }, null, 2))
+
 const installed = process.argv.includes('--installed')
 let vsix = null
 let vsixExtensionDir = null

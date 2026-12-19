@@ -177,7 +177,14 @@ export async function run() {
       return
     }
 
-    const tabId = await step('new session', async () => controller.newSession())
+    const tabId = (await step('new session: the runtime session is created eagerly — model/effort options are available before any message', async () => {
+      const id = controller.newSession()
+      await waitFor(() => Boolean(controller.tabs.get(id)?.sessionId), { label: 'eager session', timeoutMs: 30_000 })
+      const tab = controller.tabs.get(id)
+      const ids = (tab.config.options ?? []).map((o) => o.id)
+      if (!tab.config.model || !ids.includes('reasoning_effort')) throw new Error(`pickers not ready: ${JSON.stringify(ids)}`)
+      return { tabId: id, sessionId: tab.sessionId.slice(0, 8), model: tab.config.model, effort: tab.config.effort }
+    })).tabId
 
     await step('prompt → tool card → assistant message → end_turn', async () => {
       await controller.sendPrompt(tabId, '读取当前工作区的 package.json，用一句话告诉我 name 字段的值。')
@@ -199,6 +206,17 @@ export async function run() {
       const tool = tab.items.filter((i) => i.kind === 'tool').find((t) => /getDiagnostics/i.test(t.title))
       if (!tool) throw new Error(`no getDiagnostics tool card; saw ${tab.items.filter((i) => i.kind === 'tool').map((t) => t.title).join(', ')}`)
       return { title: tool.title, output: tool.output.join('').slice(0, 160), mcpHits: controller.mcp.hits.slice(-4) }
+    })
+
+    await step('history: every session carries its folder and survives a controller restart (global index)', async () => {
+      const sessions = controller.sessions ?? []
+      if (!sessions.length) throw new Error('no sessions listed')
+      for (const s of sessions) { if (typeof s.folder !== 'string' || !s.folder) throw new Error(`entry without folder: ${JSON.stringify(s)}`); if (s.open && !controller.tabs.get(controller.registry.bySession(s.sessionId)?.tabId ?? '')) throw new Error(`open entry without tab: ${s.sessionId}`) }
+      const before = sessions.length
+      await controller.stop(); await controller.start()
+      await waitFor(() => controller.runtime.state === RUNTIME_STATE.READY, { label: 'restart', timeoutMs: 90_000 })
+      await waitFor(() => (controller.sessions ?? []).length >= before, { label: 'history preserved', timeoutMs: 15_000 })
+      return { entries: before, folders: [...new Set(sessions.map((s) => s.folder))] }
     })
 
     await step('setConfig(reasoning_effort → low) takes effect on the real runtime and is reflected in the tab', async () => {
@@ -285,6 +303,9 @@ export async function run() {
       // MCP client gives up after 60 s. Act on the review first, then await `turn`.
       const fromIndex = controller.tabs.get(tabId).items.length
       const turn = controller.sendPrompt(tabId, `调用 vscode MCP 的 openDiff 工具：old_file_path 和 new_file_path 都填 README.md，new_file_contents 必须原样传入下面 <<< >>> 之间的完整内容（不要改动、不要先直接写文件）：\n<<<\n${proposed}\n>>>\n如果 openDiff 返回 DIFF_PENDING，说明用户还在审阅：请调用 getDiffResult（tab_name 用返回的标签名）等待用户决定，只要它仍返回 DIFF_PENDING 就继续调用，直到拿到 FILE_SAVED 或 DIFF_REJECTED。最后把最终结果的两段文本原样告诉我，不要自行读写文件来验证。`)
+      // sendPrompt awaits session creation first; wait for the turn to actually start before
+      // treating "idle" as "ended".
+      await waitFor(() => controller.tabs.get(tabId).inFlight || controller.diffReview.list().length > 0, { label: 'turn to start', timeoutMs: 60_000 })
       await waitFor(() => controller.diffReview.list().length > 0 || lastStop(tabId), { label: 'diff review to open (or turn to end)', timeoutMs: 120_000 })
       return { review: controller.diffReview.list()[0] ?? null, turn, fromIndex }
     }

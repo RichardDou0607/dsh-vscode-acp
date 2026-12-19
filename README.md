@@ -7,10 +7,10 @@ The extension owns the runtime as a child process and exposes a small loopback
 MCP server so the agent can use the editor: diagnostics, open editors, open files,
 and **native diff review** of proposed edits (nothing is written until you accept).
 
-Status: **Phases 1–4 complete (MVP, IDE integration, hardening, companion plugin for agent
-questions and changed files)** — verified on VS Code 1.151 against DSH 0.3.0-rc.4, with the ACP
-contract regression green on both 0.3.0-rc.3 and 0.3.0-rc.4. UI language follows VS Code's display
-language (English / 简体中文).
+Status: **Phases 1–4 complete + real-machine UX feedback round** — verified on VS Code 1.151
+against DSH 0.3.0-rc.4, with the ACP contract regression green on both 0.3.0-rc.3 and 0.3.0-rc.4.
+UI language follows VS Code's display language (English / 简体中文); the chat is drawn with the
+DSH desktop design tokens (`docs/dsh-theme-tokens.json`) and Montserrat.
 Design, decisions and the phased plan live in [PLAN.md](./PLAN.md); the host↔UI message contract is
 [docs/webview-protocol.md](./docs/webview-protocol.md); help for users is
 [docs/troubleshooting.md](./docs/troubleshooting.md); building/releasing is [docs/packaging.md](./docs/packaging.md).
@@ -44,8 +44,11 @@ npm run test:installed   # the packaged VSIX (unpacks *.vsix), real ~/.dsh, zh-C
 npm run package          # dsh-vscode-acp-<version>.vsix (local install only)
 ```
 
-Install the VSIX with `code --install-extension dsh-vscode-acp-0.1.0.vsix`, then open the
-**DSH** view in the Activity Bar. For development press F5 ("Run Extension").
+Install the VSIX with `code --install-extension dsh-vscode-acp-0.4.0.vsix`, then open the **DSH**
+view — it lives in the **Secondary Side Bar** on the right (top-right "DSH" icon). One chat surface:
+open sessions as tabs in the header, **history** (clock icon, top right) lists every session across
+all folders, and model / reasoning pickers are usable the moment a tab is created. For development
+press F5 ("Run Extension").
 
 Deep link: `vscode://richarddou.dsh-vscode-acp/open?prompt=<urlencoded>&session=<id>` opens a
 new (or the given) session and sends the prompt.
@@ -93,7 +96,7 @@ cards in the chat. Enable it (additive, reversible) with two commands — see
 | `dshAcp.profile` | `acp` | Profile to launch; derive a dedicated profile later to get plugins inside VS Code |
 | `dshAcp.pinVersion` | `0.3.0-rc.4` | npx fallback version + "verified against" banner |
 | `dshAcp.permissionMode` | `ask` | `ask`: every sandbox escalation shows a card; `allowSameKind`: once you allow a tool, that tool title is auto-allowed for the session; `auto`: **nothing is asked** — explicit opt-in with a persistent warning banner |
-| `dshAcp.ideMcpPort` | `47321` | Preferred loopback port for the IDE MCP server (random fallback when busy) |
+| `dshAcp.ideMcpPort` | `47321` | Preferred loopback port for the IDE MCP server (random fallback when busy — e.g. a second VS Code instance) |
 | `dshAcp.attachOpenFile` / `dshAcp.attachSelection` | `true` | Append `<ide_opened_file>` / `<ide_selection>` to every prompt |
 | `dshAcp.traceProtocol` | `false` | Redacted ACP wire trace in the "DSH (ACP)" output channel; toggling takes effect immediately |
 | `dshAcp.uiLanguage` | `auto` | UI language for chat, banners, tree and quick picks: `auto` follows VS Code's display language (zh* → 简体中文), or force `en` / `zh-CN`; takes effect immediately |

@@ -9,6 +9,7 @@
 > **Phase 3 已完成（2026-12-19，分支 `feat/hardening`，tag `v0.1.0`）**：契约矩阵 rc.4/rc.3 双绿，烟测 23/23（含降级矩阵与手动重连），长会话 1k 条 41 ms 渲染；见 §5 Phase 3 末尾。
 > **Phase 4（路线 B）已完成（2026-12-19，分支 `feat/companion-bridge`，tag `v0.2.0`）**：伴随插件 `dsh-vscode-bridge` + 扩展侧 `/bridge` WS 旁路，`ask_user_question` 在真实宿主里往返打通（烟测 27/27，契约新增 `companion` 套件）；见 §5 Phase 4 末尾与 [docs/companion.md](docs/companion.md)。
 > **收尾三项已完成（2026-12-19，分支 `feat/i18n-changes-reload`，tag `v0.3.0`）**：变更文件转发改为插件内快照 diff（bash 与工具写入都捕获）、UI 中英文（`dshAcp.uiLanguage`，默认跟随 VS Code）、两阶段 reload 测试与安装包（`--installed`）实机验证；见 §5 Phase 4 "收尾记录"。
+> **实机 UX 反馈轮已完成（2026-12-19，分支 `feat/ux-feedback`，tag `v0.4.0`）**：按用户五点反馈重做——标签页即建会话（选择器先行可用）、跨文件夹全局会话历史、视图默认在右侧辅助栏、单一聊天面 + 右上角历史按钮、DSH 原生设计 token 重绘；见 §5 "UX 反馈轮记录"。
 
 ---
 
@@ -298,6 +299,15 @@ dsh-vscode-acp/
 - **修掉的真实 bug**：对活进程手动重连（`DSH: Reconnect Runtime`）会无限重启——`AcpClient` 跨进程代际复用同一实例，被替代的旧连接稍后触发 `closed`，控制器误判"进程活着但协议死了"→ `pm.reconnect()` → 循环。修法：只有**当前**连接关闭才发 `closed`，控制器再加 `acp.connected` 守卫；集成测试 + 烟测"手动重连只重启一次"覆盖。
 - **其他**：`traceProtocol` 设置即时生效（`log.setTracing`）；resume 失败记录 warn；`docs/troubleshooting.md`、`docs/packaging.md`（含手动 E2E 清单）；烟测新增 Phase 1 缺口 `setConfig` 生效。烟测 **23/23**。
 - **留给 Phase 4 / 人工**：真实窗口 reload 的持久化（packaging.md 手动清单）、中文 UI 文案、`layout_audit` 滚动裁剪伪阳性（工具侧）。
+
+**UX 反馈轮记录（2026-12-19，`feat/ux-feedback`，tag `v0.4.0`）**
+
+- **反馈 1 先输入才能改模型**：会话原本在首条消息时才 `session/new`，选择器无 options。改为 `newSession()` 立即 `#ensureSession(tabId)`（幂等、并发安全；失败在标签页上提示，下条消息重试）；`sendPrompt` 复用同一函数。烟测新增"新建标签页 → 305 ms 内 sessionId 与 model/effort options 就绪"。
+- **反馈 2 换文件夹后历史消失**：标签注册表按工作区存是合理的（打开的标签属于该工作区），但 `session/list` 按当前 cwd 过滤且作用域不可靠（实测显式 cwd 也可能返回 0）。改为扩展侧**全局会话索引**（globalState `dshAcp.sessionIndex`：id → cwd/title/updatedAt），在创建、恢复、标题派生、重连恢复时记录；历史列表 = 打开标签 ∪ 索引（所有文件夹）∪ 运行时列表，每条带 `folder`，按 updatedAt 排序；`resumeSession` 优先用会话自己的 cwd，所以跨文件夹恢复后 Agent 仍在原目录工作。烟测新增"每个条目带 folder 且跨 controller 重启保留"。
+- **反馈 3 默认右侧辅助栏**：VS Code 清单 schema 支持 `viewsContainers.secondarySidebar`（需 ≥1.101，已提升 engines 与 @types）。容器换新 id `dsh-chat`，避免旧位置记忆把它留在主侧栏。
+- **反馈 4 不要分两部分**：移除 Sessions 树视图、`viewsWelcome`、`openSession` 命令与相关菜单；视图只剩 `dshAcp.chat`；`resumeSession` 快速选择改为读全局索引（按文件夹分组/描述）。webview 顶部加 header：左=打开的会话标签，右=「新会话」「历史」按钮，历史按钮打开全局会话选择器（见协议文档 "Layout contract"）。
+- **反馈 5 DSH 原生风格**：从桌面端 `dsh-client-ui-theme/src/styles/design-platform.css` 解析出明/暗各 240 个 `--dsw-*` token 的最终值（只取值，不复制样式表）存为 `docs/dsh-theme-tokens.json`；品牌字体 Montserrat（SIL OFL）连同许可证提取到 `webview/fonts/`。webview 按 VS Code 主题种类映射 token 重绘（子代理执行）。
+- **测试基础设施修正**：测试窗口改为预置独立的 `dshAcp.ideMcpPort=47399`——用户自己的 VS Code 实例（启动即激活扩展）会占用首选端口 47321，之前的宿主重启断言因此误报；另外修正了 `sendPrompt` 先 await 会话创建后出现的"回合尚未开始即被判结束"的测试竞态。烟测 **29/29**。
 
 ### Phase 4 — 可选：补齐 ACP 没有的（评估后再定）
 
