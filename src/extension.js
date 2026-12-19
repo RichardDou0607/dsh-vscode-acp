@@ -9,13 +9,16 @@ import { Controller } from './controller.js'
 import { createT, resolveLocale } from './i18n.js'
 
 class ChatViewProvider {
-  constructor(controller, extensionUri) {
+  constructor(controller, extensionUri, workspaceState) {
     this.controller = controller
     this.extensionUri = extensionUri
+    this.workspaceState = workspaceState
     this.view = null
     this.handle = null
   }
   resolveWebviewView(view) {
+    // The view became visible in this workspace at least once → never steal the spot again.
+    this.workspaceState.update('dshAcp.viewShown', true)
     this.view = view
     this.handle = this.controller.attachWebview(view.webview, this.extensionUri)
     view.onDidDispose(() => { this.handle?.dispose(); this.handle = null; this.view = null })
@@ -30,7 +33,7 @@ export async function activate(context) {
   log.show = () => channel.show(true)
   const controller = new Controller({ log, secrets: context.secrets, workspaceState: context.workspaceState, globalState: context.globalState })
   const t = createT(resolveLocale(vscode.workspace.getConfiguration('dshAcp').get('uiLanguage'), vscode.env.language))
-  const chatView = new ChatViewProvider(controller, context.extensionUri)
+  const chatView = new ChatViewProvider(controller, context.extensionUri, context.workspaceState)
   const editorTabs = new Map()
 
   const focusChat = () => vscode.commands.executeCommand('dshAcp.chat.focus')
@@ -61,6 +64,13 @@ export async function activate(context) {
     command('dshAcp.reviewChanges', () => controller.reviewChanges(), false),
     vscode.window.registerUriHandler({ handleUri: (uri) => { controller.handleDeepLink(uri).then((ok) => { if (ok) return focusChat() }).catch((error) => log.error(`deep link failed: ${error.message}`)) } }),
     command('dshAcp.openChat', () => focusChat()),
+    command('dshAcp.clearHistory', async () => {
+      const n = (controller.sessions ?? []).length
+      const pick = await vscode.window.showWarningMessage(t('history.clearTitle'), { modal: true, detail: t('history.clearDetail') }, t('history.clearConfirm'))
+      if (pick !== t('history.clearConfirm')) return
+      const r = await controller.deleteAllSessions()
+      vscode.window.showInformationMessage(`${t('history.cleared')} (${r.deleted})`)
+    }),
     command('dshAcp.openChatTab', () => openInEditor()),
     command('dshAcp.focusChat', () => focusChat()),
     command('dshAcp.newSession', () => { controller.newSession(); return focusChat() }),
@@ -81,7 +91,15 @@ export async function activate(context) {
   context.subscriptions.push({ dispose: () => { if (activeController === controller) activeController = null } })
 
   // Activation is onStartupFinished (D-8: the IDE MCP port must be up before sessions resume).
-  controller.start().catch((error) => log.error(`start failed: ${error.message}`))
+  controller.start().then(() => (vscode.workspace.getConfiguration('dshAcp').get('purgeHistoryOnStartup') ? controller.purgeHistory() : null)).catch((error) => log.error(`start failed: ${error.message}`))
+  // First open of a workspace: make the DSH view the one shown in the Secondary Side Bar (otherwise a
+  // fresh window lands on whatever view was last visible there, e.g. Copilot). Once the user has seen
+  // it in this workspace we never steal the spot again; `dshAcp.focusOnStartup` disables this.
+  const VIEW_SHOWN_KEY = 'dshAcp.viewShown'
+  if (vscode.workspace.getConfiguration('dshAcp').get('focusOnStartup') && !context.workspaceState.get(VIEW_SHOWN_KEY)) {
+    setTimeout(() => vscode.commands.executeCommand('dshAcp.chat.focus').then(() => undefined, () => undefined), 1500)
+  }
+
   // `context` is exported so the in-host smoke suite can simulate a host restart (deactivate → activate)
   // by stopping this controller and constructing a fresh one over the same storage.
   return { controller, log, context }

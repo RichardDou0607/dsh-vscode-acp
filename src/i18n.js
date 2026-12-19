@@ -29,6 +29,10 @@ export const MESSAGES = {
     'tab.reconnected': 'Reconnected.',
     'tab.interrupted': 'Reconnected. The previous step was interrupted — send a message to continue.',
     'session.connecting': 'Connecting to the runtime to load the model list…',
+    'history.cleared': 'Session history cleared.',
+    'history.clearTitle': 'Delete every session in the history?',
+    'history.clearDetail': 'Their persisted files under ~/.dsh/sessions are removed too. Open tabs are closed.',
+    'history.clearConfirm': 'Delete All',
 
     'errors.single-writer': 'This session is open in the desktop app or another window. Close it there, then resume it here.',
     'errors.disconnected': 'Runtime disconnected. Reconnecting…',
@@ -89,6 +93,10 @@ export const MESSAGES = {
     'tab.reconnected': '已重新连接。',
     'tab.interrupted': '已重新连接。上一步被中断——发送消息即可继续。',
     'session.connecting': '正在连接运行时以加载模型列表…',
+    'history.cleared': '会话历史已清空。',
+    'history.clearTitle': '删除历史中的全部会话？',
+    'history.clearDetail': '同时删除 ~/.dsh/sessions 下对应的持久化文件，并关闭已打开的标签页。',
+    'history.clearConfirm': '全部删除',
 
     'errors.single-writer': '此会话正在桌面端或另一个窗口中打开。请先在那里关闭，再在这里恢复。',
     'errors.disconnected': '运行时已断开。正在重连…',

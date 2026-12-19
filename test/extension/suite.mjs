@@ -179,6 +179,20 @@ export async function run() {
       return
     }
 
+    await step('opening a workspace with no sessions gives you one ready tab (auto-created on start)', async () => {
+      const auto = [...controller.registry.list()]
+      if (auto.length !== 1 || !auto[0].sessionId && !controller.tabs.get(auto[0].tabId)) throw new Error(`expected exactly one auto-created tab, got ${JSON.stringify(auto.map((t) => ({ id: t.tabId.slice(0, 8), session: Boolean(t.sessionId) })))}`)
+      const tabId0 = auto[0].tabId
+      await waitFor(() => Boolean(controller.tabs.get(tabId0)?.sessionId), { label: 'auto tab session', timeoutMs: 30_000 })
+      const { deletePersistedSession } = await import('../../src/session/persist.js')
+      const sid = controller.tabs.get(tabId0).sessionId
+      await controller.sendPrompt(tabId0, '只回复 ok')
+      await waitFor(() => controller.tabs.get(tabId0).inFlight === false, { label: 'auto tab turn', timeoutMs: 120_000 })
+      const r = await controller.deleteSession(sid)
+      if (!r.deleted || controller.tabs.has(tabId0) || controller.index.has(sid)) throw new Error(`deleteSession left traces: ${JSON.stringify({ tab: controller.tabs.has(tabId0), index: controller.index.has(sid), r })}`)
+      return { tab: tabId0.slice(0, 8), session: sid.slice(0, 8), fileRemoved: r.fileRemoved }
+    })
+
     const tabId = (await step('new session: the runtime session is created eagerly — model/effort options are available before any message', async () => {
       const id = controller.newSession()
       await waitFor(() => Boolean(controller.tabs.get(id)?.sessionId), { label: 'eager session', timeoutMs: 30_000 })
@@ -707,6 +721,15 @@ export async function run() {
       await waitFor(() => !controller.tabs.get(id).inFlight, { label: 'acp turn', timeoutMs: 60_000 })
       if (controller.runtime.bridge === 'connected') throw new Error('bridge should be disconnected without the companion plugin')
       return { bridge: controller.runtime.bridge, version: controller.runtime.version }
+    })
+
+    await step('deleteAllSessions empties the history index and closes every tab', async () => {
+      const before = controller.index.size
+      if (before < 1) throw new Error('expected at least one indexed session before clearing')
+      const r = await controller.deleteAllSessions()
+      if (controller.index.size !== 0 || r.deleted < 1) throw new Error(`index not emptied: ${controller.index.size} left, deleted ${r.deleted}`)
+      if ([...controller.tabs.values()].some((t) => t.sessionId)) throw new Error('tabs with sessions remain after clearing')
+      return { before, deleted: r.deleted, files: r.files }
     })
 
     report.ok = true

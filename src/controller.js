@@ -12,13 +12,14 @@ import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, relative, sep } from 'node:path'
+import { deletePersistedSession } from './session/persist.js'
 import { EventEmitter } from 'node:events'
 import { promisify } from 'node:util'
 import { resolveRuntime, DEFAULT_PIN, compareVersions, parseVersion } from './runtime/resolver.js'
 import { ProcessManager } from './runtime/process.js'
 import { AcpClient } from './acp/client.js'
 import { classifyError, userMessage, ERROR_KIND } from './acp/errors.js'
-import { createTab, setUserMessage, applyUpdate, addPermission, resolvePermission, endTurn, failTurn, setDisconnected, setSession, setConfig, toolTitleOf, addQuestion, resolveQuestion, expireQuestion, setChangedFiles, setPendingConfig, clearPendingConfig, setAttachActiveFile } from './session/store.js'
+import { createTab, setUserMessage, applyUpdate, addPermission, resolvePermission, endTurn, failTurn, setDisconnected, setSession, setConfig, flattenConfigOptions, toolTitleOf, addQuestion, resolveQuestion, expireQuestion, setChangedFiles, setPendingConfig, clearPendingConfig, setAttachActiveFile } from './session/store.js'
 import { buildPromptText } from './session/attach.js'
 import { PermissionPolicy } from './session/permission.js'
 import { SessionRegistry } from './session/registry.js'
@@ -61,7 +62,9 @@ export class Controller {
     this.titles = new Map(Object.entries(globalState.get(TITLES_KEY) ?? {}))
     this.index = new Map(Object.entries(globalState.get(INDEX_KEY) ?? {}))
     /** runtime version → flattened configOptions (recent last). */
-    this.configCache = new Map(Object.entries(globalState.get(CONFIG_CACHE_KEY) ?? {}))
+    // Lists cached by earlier versions kept the runtime's provider-grouped shape; flatten once on load
+    // (idempotent) so the cached pickers always show model names.
+    this.configCache = new Map(Object.entries(globalState.get(CONFIG_CACHE_KEY) ?? {}).map(([v, o]) => [v, Array.isArray(o) ? flattenConfigOptions(o) : o]))
     /** Active editor file for attachments: { path, line, hasSelection, lines, bytes } | null. */
     this.activeFile = null
     /** Sessions being created eagerly, by tabId (see #ensureSession). */
@@ -153,6 +156,9 @@ export class Controller {
       const keep = { ...(prev?.pendingConfig && Object.keys(prev.pendingConfig).length ? { pendingConfig: prev.pendingConfig } : {}), ...(prev && prev.attachActiveFile === false ? { attachActiveFile: false } : {}) }
       this.tabs.set(entry.tabId, entry.sessionId ? { ...tab, ...keep, sessionId: entry.sessionId, status: TAB_STATUS.DISCONNECTED } : { ...tab, ...keep })
     }
+    // Opening a folder gives you a ready session instead of an empty state (feedback #3). The runtime
+    // session is created by #ensureSession as soon as the runtime is ready.
+    if (this.registry.list().length === 0) this.newSession()
 
     this.#setRuntime({ state: RUNTIME_STATE.STARTING })
     if (!this.diffReview) this.diffReview = new DiffReviewManager({ log: this.log, onAccepted: (abs) => this.#recordAccepted(abs) })
@@ -530,7 +536,9 @@ export class Controller {
   #cacheConfig(configOptions) {
     if (!Array.isArray(configOptions) || !configOptions.length) return
     const version = this.resolved?.version ?? 'unknown'
-    this.configCache.set(version, configOptions)
+    // Cache the FLATTENED list (same shape as tab.config.options): the runtime's raw configOptions
+    // are grouped by provider, and the webview would otherwise show provider names as models.
+    this.configCache.set(version, flattenConfigOptions(configOptions))
     // Keep only the two most recent runtimes' lists.
     const entries = [...this.configCache.entries()].slice(-2)
     this.configCache = new Map(entries)
@@ -619,6 +627,45 @@ export class Controller {
   }
 
   setActiveTab(tabId) { if (this.registry.setActive(tabId)) { this.#persist(); this.#broadcast({ type: FROM_HOST.ACTIVE_TAB, tabId }) } }
+
+  /**
+   * Delete a session from history: close its tab (and the runtime handle), forget title/index entry,
+   * remove the persisted directory under DSH_HOME/sessions. Returns what happened.
+   */
+  async deleteSession(sessionId) {
+    if (!sessionId) return { deleted: false }
+    const open = this.registry.bySession(sessionId)
+    const cwd = open?.cwd ?? this.index.get(sessionId)?.cwd ?? this.workspaceCwd
+    if (open?.tabId) await this.closeSession(open.tabId)
+    this.index.delete(sessionId)
+    this.titles.delete(sessionId)
+    const fileRemoved = deletePersistedSession({ cwd, sessionId })
+    await Promise.all([this.globalState.update(INDEX_KEY, Object.fromEntries(this.index)), this.globalState.update(TITLES_KEY, Object.fromEntries(this.titles))])
+    this.#persist(); this.#broadcastSnapshot(); this.#refreshSessions()
+    this.events.emit('didChangeTabs')
+    return { deleted: true, sessionId, fileRemoved }
+  }
+
+  /** Delete every session this extension created/resumed (the history picker's contents). */
+  async deleteAllSessions() {
+    const ids = new Set([...this.index.keys(), ...[...this.tabs.values()].map((t) => t.sessionId).filter(Boolean)])
+    // Everything the picker shows: also the runtime's own list for this workspace (sessions created
+    // elsewhere, e.g. by a test window, that were never indexed by this extension).
+    if (this.acp?.features?.session.list) {
+      try { for (const s of await this.acp.listSessions({ cwd: this.workspaceCwd })) { ids.add(s.sessionId); if (!this.index.has(s.sessionId)) this.index.set(s.sessionId, { cwd: s.cwd || this.workspaceCwd, title: s.title ?? s.sessionId, updatedAt: null }) } } catch (error) { this.log.debug(`session/list during clear: ${classifyError(error).message}`) }
+    }
+    let removed = 0, files = 0
+    for (const sessionId of ids) { const r = await this.deleteSession(sessionId); if (r.deleted) { removed++; if (r.fileRemoved) files++ } }
+    return { deleted: removed, files }
+  }
+
+  /** One-time cleanup requested through `dshAcp.purgeHistoryOnStartup`; resets the setting afterwards. */
+  async purgeHistory() {
+    const result = await this.deleteAllSessions()
+    this.log.info(`history purged: ${result.deleted} session(s), ${result.files} persisted dir(s) removed`)
+    await vscode.workspace.getConfiguration('dshAcp').update('purgeHistoryOnStartup', false, vscode.ConfigurationTarget.Global)
+    return result
+  }
 
   // ───────────────────────── prompts ─────────────────────────
 
@@ -796,6 +843,8 @@ export class Controller {
       case FROM_WEBVIEW.OPEN_FILE: this.#openFile(msg.path, msg.line); break
       case FROM_WEBVIEW.ANSWER_QUESTION: this.answerQuestion(msg.tabId, msg.requestId, msg.answers); break
       case FROM_WEBVIEW.SET_THEME: this.setTheme(msg.theme); break
+      case FROM_WEBVIEW.DELETE_SESSION: this.deleteSession(msg.sessionId).catch((e) => this.#toast('error', userMessage(classifyError(e), this.t))); break
+      case FROM_WEBVIEW.DELETE_ALL_SESSIONS: this.deleteAllSessions().then(() => this.#toast('info', this.t('history.cleared'))).catch((e) => this.#toast('error', userMessage(classifyError(e), this.t))); break
       case FROM_WEBVIEW.SET_ATTACH_ACTIVE_FILE: { const t = this.#tab(msg.tabId); if (t) { this.tabs.set(msg.tabId, setAttachActiveFile(t, msg.attach)); this.#broadcastTab(msg.tabId) } break }
       case FROM_WEBVIEW.REFRESH_SESSIONS: this.#refreshSessions(); break
       case 'bannerAction': this.#bannerAction(msg.id); break

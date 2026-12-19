@@ -29,6 +29,8 @@ via `acquireVsCodeApi()` once. `dev.html` runs without VS Code and installs a mo
 | `answerQuestion` | `{ tabId, requestId, answers: [{ id, selected: string[], custom? }] }` | answer a companion-forwarded agent question (one item per question of the request) |
 | `setTheme` | `{ theme: 'auto' \| 'dark' \| 'light' }` | header sun/moon button; the host persists `dshAcp.theme` and answers with a new `snapshot` (`settings.theme`) |
 | `setAttachActiveFile` | `{ tabId, attach: boolean }` | the composer's "current file" chip × / re-enable; per tab (`tab.attachActiveFile`) |
+| `deleteSession` | `{ sessionId }` | history row trash: host closes the tab (if open), `session/close`, removes title/index entry and the persisted directory under `DSH_HOME/sessions/<encoded cwd>/<sessionId>/`; answers with `snapshot` + `sessions` |
+| `deleteAllSessions` | `{}` | "清空历史": the same for every session in the index; answers with `snapshot` + `sessions` (empty history) |
 
 Slash commands (`/new`, `/resume`, `/close`, `/model`, `/effort`, `/cancel`) are
 parsed **inside the webview** and mapped onto the messages above; the host never

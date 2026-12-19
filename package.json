@@ -1,7 +1,7 @@
 {
   "name": "dsh-vscode-acp",
   "displayName": "DSH for VS Code (ACP)",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "private": true,
   "type": "module",
   "description": "Native VS Code chat extension that drives DeepSeek Harness through the official ACP profile (dsh --profile acp).",
@@ -108,6 +108,11 @@
         "command": "dshAcp.reviewChanges",
         "title": "DSH: Review Session Changes",
         "icon": "media/review.svg"
+      },
+      {
+        "command": "dshAcp.clearHistory",
+        "title": "DSH: Clear Session History…",
+        "icon": "media/stop.svg"
       }
     ],
     "menus": {
@@ -227,6 +232,16 @@
           "type": "boolean",
           "default": false,
           "description": "Hide the DSH button in the editor title bar (top right). The Secondary Side Bar icon and the command palette still work."
+        },
+        "dshAcp.focusOnStartup": {
+          "type": "boolean",
+          "default": true,
+          "description": "On the first open of a workspace, show the DSH chat in the Secondary Side Bar (otherwise a fresh window lands on whatever view was last visible there, e.g. Copilot). Once shown in a workspace it never takes the spot again."
+        },
+        "dshAcp.purgeHistoryOnStartup": {
+          "type": "boolean",
+          "default": false,
+          "description": "One-time cleanup: on the next activation delete every session in the chat history (persisted files under ~/.dsh/sessions included, open tabs closed), then reset this setting to false."
         }
       }
     }

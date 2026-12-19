@@ -17,6 +17,8 @@ export const FROM_WEBVIEW = Object.freeze({
   ANSWER_QUESTION: 'answerQuestion',
   SET_THEME: 'setTheme',
   SET_ATTACH_ACTIVE_FILE: 'setAttachActiveFile',
+  DELETE_SESSION: 'deleteSession',
+  DELETE_ALL_SESSIONS: 'deleteAllSessions',
 })
 
 /** `dshAcp.theme`: follow VS Code's theme kind or force one of the two DSH token sets. */
