@@ -11,7 +11,7 @@
  *   6. kill dsh → runtime `reconnecting` with banner → `ready` again → tab resumed
  */
 import * as vscode from 'vscode'
-import { writeFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync } from 'node:fs'
+import { writeFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { deflateSync } from 'node:zlib'
 import { dirname, join } from 'node:path'
@@ -650,6 +650,46 @@ export async function run() {
         if (!/at most 20/.test(toasts[2])) throw new Error(`third toast should name the count: ${toasts[2]}`)
         return { acpCalls: calls.length, toasts }
       } finally { controller.acp.prompt = original; controller.bridges.delete(fake) }
+    })
+
+    await step('picked files ("添加文件…"): small text is inlined as <ide_opened_file>, big/binary travel by path, the active file is not duplicated; outside/too-many/missing are refused before any ACP call', async () => {
+      const fake = fakeBridge()
+      controller.bridges.add(fake)
+      const original = controller.acp.prompt.bind(controller.acp.prompt)
+      const calls = []
+      controller.acp.prompt = async (p) => { calls.push(p); return original(p) }
+      const root = vscode.workspace.workspaceFolders[0].uri.fsPath
+      const big = join(root, 'picked-big.txt'), bin = join(root, 'picked-bin.bin')
+      writeFileSync(big, 'line\n'.repeat(9_000)) // > 32 KB → path only
+      writeFileSync(bin, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x00, 0x01])) // NUL → binary → path only
+      try {
+        await vscode.window.showTextDocument(vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'README.md')) // active file = README.md
+        const before = controller.tabs.get(tabId).items.length
+        await controller.sendPrompt(tabId, 'x', [], Array.from({ length: 21 }, (_, i) => ({ path: `f${i}.txt` })))
+        await controller.sendPrompt(tabId, 'x', [], [{ path: '../outside.txt' }])
+        await controller.sendPrompt(tabId, 'x', [], [{ path: '/etc/hosts' }])
+        await controller.sendPrompt(tabId, 'x', [], [{ path: 'does-not-exist.txt' }])
+        await sleep(100)
+        if (calls.length) throw new Error(`ACP was called ${calls.length}x for refused files`)
+        const refused = fake.posted.filter((m) => m.type === 'toast').map((m) => m.text)
+        if (refused.length !== 4) throw new Error(`expected 4 refusals, got ${JSON.stringify(refused)}`)
+        if (!/at most 20 files/.test(refused[0]) || !/outside the workspace/.test(refused[1]) || !/outside the workspace/.test(refused[2]) || !/Could not read/.test(refused[3])) throw new Error(`unexpected refusals: ${JSON.stringify(refused)}`)
+        if (controller.tabs.get(tabId).items.length !== before) throw new Error('refused files still changed the tab')
+        await controller.sendPrompt(tabId, 'look at these files and reply ok', [], [{ path: 'README.md' }, { path: 'package.json' }, { path: 'picked-big.txt' }, { path: 'picked-bin.bin' }])
+        await waitFor(() => !controller.tabs.get(tabId).inFlight, { label: 'picked-files turn', timeoutMs: 120_000 })
+        const tab = controller.tabs.get(tabId)
+        if (tab.status !== TAB_STATUS.IDLE) throw new Error(`turn ended in ${tab.status}: ${tab.error}`)
+        const sent = calls[0]?.text ?? ''
+        const blocks = sent.match(/<ide_opened_file path="[^"]+"( line="\d+")?/g) ?? []
+        if (blocks.filter((b) => /README\.md/.test(b)).length !== 1) throw new Error(`README.md must appear exactly once (deduped with the active file): ${JSON.stringify(blocks)}; calls=${calls.length}; sent=${JSON.stringify(sent.slice(0, 400))}; attach=${controller.tabs.get(tabId).attachActiveFile}; active=${controller.activeFile?.path}; toasts=${JSON.stringify(fake.posted.filter((m) => m.type === 'toast').length)}`)
+        if (!/<ide_opened_file path="package\.json">\n\{\n\s*"name": "dsh-vscode-acp-probe"/.test(sent)) throw new Error(`package.json not inlined: ${JSON.stringify(sent.slice(0, 400))}`)
+        if (!/<ide_opened_file path="picked-big\.txt" \/>/.test(sent) || /<ide_opened_file path="picked-big\.txt">/.test(sent)) throw new Error('the >32 KB file must travel by path only')
+        if (!/<ide_opened_file path="picked-bin\.bin" \/>/.test(sent) || /<ide_opened_file path="picked-bin\.bin">/.test(sent)) throw new Error('the binary file must travel by path only')
+        const user = tab.items.filter((i) => i.kind === 'user').at(-1)
+        const markers = (user.attachments ?? []).map((a) => `${a.kind}:${a.path}`)
+        for (const p of ['README.md', 'package.json', 'picked-big.txt', 'picked-bin.bin']) if (!markers.includes(`file:${p}`)) throw new Error(`bubble markers missing ${p}: ${JSON.stringify(markers)}`)
+        return { blocks, markers, refused }
+      } finally { controller.acp.prompt = original; controller.bridges.delete(fake); rmSync(big, { force: true }); rmSync(bin, { force: true }) }
     })
 
     await step('Review Session Changes opens a read-only diff document listing the accepted files', async () => {

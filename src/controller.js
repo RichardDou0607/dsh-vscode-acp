@@ -11,7 +11,7 @@ import * as vscode from 'vscode'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
-import { basename, isAbsolute, relative, sep } from 'node:path'
+import { basename, isAbsolute, relative, resolve, sep } from 'node:path'
 import { deletePersistedSession } from './session/persist.js'
 import { EventEmitter } from 'node:events'
 import { promisify } from 'node:util'
@@ -32,6 +32,7 @@ import { attachBridgeServer } from './bridge/server.js'
 import { createT, resolveLocale } from './i18n.js'
 import { FROM_WEBVIEW, FROM_HOST, RUNTIME_STATE, TAB_STATUS, BANNER_ACTION, PERMISSION_MODE, BRIDGE, THEME } from './shared/protocol.js'
 import { validateImages, IMAGE_MAX_COUNT } from './shared/images.js'
+import { FILE_MAX_COUNT, FILE_INLINE_MAX_BYTES, isProbablyText } from './shared/attachments.js'
 import { childEnv } from './runtime/env.js'
 
 const STATE_KEY = 'dshAcp.registry'
@@ -710,12 +711,14 @@ export class Controller {
     return { openFile, selection }
   }
 
-  async sendPrompt(tabId, text, images = []) {
+  async sendPrompt(tabId, text, images = [], files = []) {
     const tab = this.#tab(tabId)
     if (!tab) return
     if (this.runtime.state !== RUNTIME_STATE.READY || !this.acp?.connected) { this.#toast('warn', this.t('toast.runtimeNotConnected')); return }
     if (tab.inFlight) { this.#toast('warn', this.t('toast.turnRunning')); return }
     const textBody = String(text ?? '').trim()
+    const picked = Array.isArray(files) ? files.filter((f) => typeof f?.path === 'string' && f.path.trim()) : []
+    if (picked.length > FILE_MAX_COUNT) { this.#toast('warn', this.t('toast.tooManyFiles', { n: FILE_MAX_COUNT })); return }
     // Images are validated before anything else: a rejected image must not even create the session.
     let imgs = []
     if (Array.isArray(images) && images.length) {
@@ -726,7 +729,23 @@ export class Controller {
       // model (dsh-acp: supportsAcpImagePrompts); a block sent anyway is refused with "not advertised".
       if (!this.acp.features?.prompt?.image) { this.#toast('warn', this.t('toast.imagesUnsupported')); return }
     }
-    if (!textBody && !imgs.length) return
+    if (!textBody && !imgs.length && !picked.length) return
+    // Picked files are read before anything is sent: workspace-relative, readable, and inlined only
+    // when they are small text (binary or large files travel by path and the agent reads them itself).
+    const extraFiles = []
+    for (const file of picked) {
+      const rel = this.#pickedPath(file.path)
+      if (!rel) { this.#toast('warn', this.t('toast.fileOutsideWorkspace', { name: basename(file.path) })); return }
+      try {
+        const bytes = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(vscode.Uri.file(this.workspaceCwd), rel))
+        const text = isProbablyText(bytes) ? new TextDecoder().decode(bytes) : null
+        const small = text !== null && text.length <= FILE_INLINE_MAX_BYTES && text.split('\n').length <= this.settings().attachFileContentMaxLines
+        extraFiles.push({ path: rel, content: this.settings().attachFileContent && small ? text : null })
+      } catch (error) {
+        this.#toast('warn', this.t('toast.fileUnreadable', { name: basename(rel), message: error.message }))
+        return
+      }
+    }
     try {
       const ensured = await this.#ensureSession(tabId)
       let current = ensured ?? tab
@@ -735,10 +754,11 @@ export class Controller {
       const queuedNow = Object.entries(current.pendingConfig ?? {})
       if (queuedNow.length && current.sessionId) { await this.#applyConfigWithRetry(tabId, queuedNow[0][0], queuedNow[0][1], { attempts: 1 }); current = this.#tab(tabId) ?? current }
       const ctx = this.editorContext(current)
-      const fullText = buildPromptText(textBody, ctx)
+      const fullText = buildPromptText(textBody, { ...ctx, extraFiles })
       const attachments = []
       if (ctx.selection?.text) attachments.push({ kind: 'selection', path: ctx.selection.path, lines: ctx.selection.endLine - ctx.selection.startLine + 1 })
       if (ctx.openFile) attachments.push({ kind: 'file', path: ctx.openFile.path, lines: null })
+      for (const file of extraFiles) attachments.push({ kind: 'file', path: file.path, lines: null })
       for (const img of imgs) attachments.push({ kind: 'image', path: img.name, lines: null })
       current = setUserMessage(current, textBody, attachments)
       if (current.title !== tab.title) { this.titles.set(current.sessionId, current.title); this.registry.setTitle(tabId, current.title); await this.globalState.update(TITLES_KEY, Object.fromEntries(this.titles)); this.#rememberSession(current.sessionId, { title: current.title }) }
@@ -822,6 +842,35 @@ export class Controller {
     return true
   }
 
+  /** ➕ → "添加文件…": a workspace-scoped multi-select. The answer becomes chips in the composer (`pickedFiles`). */
+  async pickFiles(tabId) {
+    const uris = await vscode.window.showOpenDialog({
+      canSelectMany: true,
+      title: this.t('files.pickTitle'),
+      openLabel: this.t('files.pickLabel'),
+      defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
+    })
+    if (!uris?.length) return
+    const paths = []
+    for (const uri of uris) {
+      const abs = uri.fsPath
+      const rel = this.#pickedPath(abs)
+      if (!rel) { this.#toast('warn', this.t('toast.fileOutsideWorkspace', { name: basename(abs) })); continue }
+      let bytes = 0
+      try { bytes = (await vscode.workspace.fs.stat(uri)).size ?? 0 } catch { bytes = 0 }
+      paths.push({ path: rel, name: basename(abs), bytes })
+    }
+    if (paths.length) this.#broadcast({ type: FROM_HOST.PICKED_FILES, tabId, paths })
+  }
+
+  /** A picked path (absolute or workspace-relative) → workspace-relative, or null when it escapes the workspace folder. */
+  #pickedPath(input) {
+    const abs = resolve(this.workspaceCwd, String(input))
+    const rel = this.#relative(abs)
+    if (!rel || isAbsolute(rel) || rel === abs || rel.startsWith('..')) return null
+    return rel
+  }
+
   // ───────────────────────── sessions list ─────────────────────────
 
   /** Session list for the history picker: open tabs ∪ global index (every folder) ∪ the runtime's list for this cwd. */
@@ -858,7 +907,7 @@ export class Controller {
       // The editor VS Code restored on startup predates this controller: no editor event has fired yet,
       // so the first snapshot must read the active editor itself (feedback: "刚打开时当前文件没进会话框").
       case FROM_WEBVIEW.READY: this.#pushActiveFile(); this.#send(bridge, this.#snapshot()); break
-      case FROM_WEBVIEW.PROMPT: this.sendPrompt(msg.tabId, String(msg.text ?? ''), Array.isArray(msg.images) ? msg.images : []); break
+      case FROM_WEBVIEW.PROMPT: this.sendPrompt(msg.tabId, String(msg.text ?? ''), Array.isArray(msg.images) ? msg.images : [], Array.isArray(msg.files) ? msg.files : []); break
       case FROM_WEBVIEW.CANCEL: this.stopTurn(msg.tabId); break
       case FROM_WEBVIEW.PERMISSION: this.answerPermission(msg.tabId, msg.requestId, msg.optionId, Boolean(msg.rememberKind)); break
       case FROM_WEBVIEW.NEW_SESSION: this.newSession(); break
@@ -870,6 +919,7 @@ export class Controller {
       case FROM_WEBVIEW.ANSWER_QUESTION: this.answerQuestion(msg.tabId, msg.requestId, msg.answers); break
       case FROM_WEBVIEW.SET_THEME: this.setTheme(msg.theme); break
       case FROM_WEBVIEW.SET_PERMISSION_MODE: this.setPermissionMode(msg.mode); break
+      case FROM_WEBVIEW.PICK_FILES: this.pickFiles(msg.tabId); break
       case FROM_WEBVIEW.DELETE_SESSION: this.deleteSession(msg.sessionId).catch((e) => this.#toast('error', userMessage(classifyError(e), this.t))); break
       case FROM_WEBVIEW.DELETE_ALL_SESSIONS: this.deleteAllSessions().then(() => this.#toast('info', this.t('history.cleared'))).catch((e) => this.#toast('error', userMessage(classifyError(e), this.t))); break
       case FROM_WEBVIEW.SET_ATTACH_ACTIVE_FILE: { const t = this.#tab(msg.tabId); if (t) { this.tabs.set(msg.tabId, setAttachActiveFile(t, msg.attach)); this.#broadcastTab(msg.tabId) } break }

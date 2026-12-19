@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, IMAGE_MEDIA_TYPES, validateImages } from '../../../src/shared/images.js'
 import { matchCommands, parseSlash } from '../slash.js'
 import { resolvePickers } from '../pickers.js'
@@ -9,6 +9,9 @@ import PermissionPicker from './PermissionPicker.jsx'
 
 /** Tooltip line prefix per `changedFiles[].kind` (glyph + localized verb). */
 const CHANGE_KIND_KEY = { added: 'changes.added', modified: 'changes.modified', deleted: 'changes.deleted' }
+/** Width reserved for the "+N" overflow chip until it has been measured once. */
+const PLUS_CHIP_FALLBACK_WIDTH = 44
+const CHIP_GAP = 8
 
 let imageSeq = 0
 const nextImageId = () => `img-${Date.now().toString(36)}-${++imageSeq}`
@@ -19,14 +22,22 @@ const nextImageId = () => `img-${Date.now().toString(36)}-${++imageSeq}`
  * `➕ | model · effort pill | 📎 chips … ⚡ permissions ▾ | ↑ send / ■ stop`. Enter sends,
  * Shift+Enter is a newline, ➕ offers "attach current file" and "add image" (file picker, paste or
  * drop), images render as thumbnail chips until sent. No hint line: the only text under the box is
- * the host's transient status note. Everything except the slash menu's highlight, the optimistic
- * picker choice and the ➕ menu lives in App / the store.
+ * the host's transient status note. "添加文件…" asks the host for a workspace multi-select and
+ * shows every picked file as a 📄 chip (sent as `<ide_opened_file>` blocks; the host inlines small
+ * text files, larger or binary ones travel by path).
+ *
+ * The bar NEVER wraps (feedback: long model names and many attachments must stay on one line):
+ * the pill shrinks with ellipsized selects, and the attachment viewport renders only the chips
+ * that fit — the rest collapse into a "+N" chip (and a count badge on ➕); the ➕ menu lists every
+ * attachment with its own ×. Everything else (slash highlight, optimistic picker choice, ➕ menu)
+ * is UI-local; host-owned data lives in App / the store.
  */
 export default function Composer({
   tab,
   settings,
   draft,
   images = [],
+  files = [],
   imagePrompts = false,
   disabled,
   busy,
@@ -44,6 +55,8 @@ export default function Composer({
   onSetAttach,
   onAddImages,
   onRemoveImage,
+  onPickFiles,
+  onRemoveFile,
   onSetPermissionMode,
   onToast,
 }) {
@@ -55,6 +68,12 @@ export default function Composer({
   const [menuOpen, setMenuOpen] = useState(false)
   const [dragging, setDragging] = useState(false)
   const fileInput = useRef(null)
+  const viewport = useRef(null)
+  const measureRow = useRef(null)
+  /** How many attachment chips fit on the bar (clamped before paint from the hidden measuring row). */
+  const [visibleChips, setVisibleChips] = useState(0)
+  const visibleRef = useRef(0)
+  const chipWidths = useRef(new Map())
 
   const pickers = resolvePickers(tab, settings, optimistic)
   useEffect(() => {
@@ -71,7 +90,7 @@ export default function Composer({
   useEffect(() => {
     if (!menuOpen) return
     const onDown = (e) => {
-      if (!e.target?.closest?.('.composer-add')) setMenuOpen(false)
+      if (!e.target?.closest?.('.composer-add') && !e.target?.closest?.('.attach-menu')) setMenuOpen(false)
     }
     const onKey = (e) => {
       if (e.key === 'Escape') setMenuOpen(false)
@@ -98,7 +117,7 @@ export default function Composer({
     setSlashIndex(0)
   }
 
-  const hasContent = draft.trim().length > 0 || images.length > 0
+  const hasContent = draft.trim().length > 0 || images.length > 0 || files.length > 0
   const canSend = !disabled && hasContent
 
   const onKeyDown = (e) => {
@@ -176,7 +195,9 @@ export default function Composer({
       onToast('warn', rejectMessage(checked))
       return
     }
-    onAddImages(checked.images.slice(images.length))
+    // validateImages returns normalized copies (name/mimeType/data only): re-attach the chip id and
+    // size from the read files, otherwise every chip would share `id: undefined` and dedupe away.
+    onAddImages(read.map((file, i) => ({ ...file, name: checked.images[images.length + i].name })))
   }
 
   const onPaste = (e) => {
@@ -208,17 +229,62 @@ export default function Composer({
       : t('composer.placeholder')
   // Companion plugin reachability: only the two degraded states are worth a mark (a dot with a tooltip, no text).
   const bridgeHint = bridge === 'disconnected' ? t('bridge.disconnected') : bridge === 'unavailable' ? t('bridge.unavailable') : null
-  const files = changedFiles ?? []
+  const changed = changedFiles ?? []
   // One tooltip line per file: "+ added src/a.ts". Unknown kinds get no prefix.
-  const tooltip = files
+  const tooltip = changed
     .map((f) => {
       const key = CHANGE_KIND_KEY[f.kind]
       return `${key ? `${t(key)} ` : ''}${f.display ?? f.path}`
     })
     .join('\n')
-  // Current file → this session (Claude Code style): a chip while attached; ➕ → "attach current file" re-enables it.
+  // Current file → this session (Claude Code style): chips while attached; ➕ → "attach current file" re-enables it.
   const attach = tab?.attachActiveFile ?? true
-  const attachChips = activeFile && attach ? fileChips(activeFile, t, () => onSetAttach(false)) : null
+  const detachFile = () => onSetAttach(false)
+  // Attachments in bar order: the current file (and its selection), then the images.
+  const attachments = []
+  if (activeFile && attach) {
+    attachments.push({
+      key: `file:${activeFile.path}`,
+      icon: '📎',
+      name: basename(activeFile.path),
+      title: t('attach.fileTip', { path: activeFile.path, line: activeFile.line }),
+      remove: detachFile,
+      removeLabel: t('attach.remove'),
+    })
+    if (activeFile.hasSelection) {
+      attachments.push({
+        key: `selection:${activeFile.path}`,
+        icon: '⧉',
+        name: t('attach.selectionChip', { n: activeFile.selectionLines ?? 0, name: basename(activeFile.path) }),
+        title: t('attach.fileTip', { path: activeFile.path, line: activeFile.line }),
+        remove: detachFile,
+        removeLabel: t('attach.remove'),
+      })
+    }
+  }
+  for (const img of images) {
+    attachments.push({
+      key: `image:${img.id}`,
+      icon: '🖼',
+      name: img.name,
+      title: img.name,
+      thumbnail: `data:${img.mimeType};base64,${img.data}`,
+      remove: () => onRemoveImage(img.id),
+      removeLabel: t('attach.removeImage', { name: img.name }),
+    })
+  }
+  for (const file of files) {
+    attachments.push({
+      key: `picked:${file.path}`,
+      icon: '📄',
+      name: file.name,
+      title: file.path,
+      remove: () => onRemoveFile(file.path),
+      removeLabel: t('attach.removeFile', { name: file.name }),
+    })
+  }
+  const attachmentKeys = attachments.map((a) => a.key).join('\n')
+  const hiddenCount = Number.isFinite(visibleChips) ? Math.max(0, attachments.length - visibleChips) : 0
   const fileItem = !activeFile
     ? { label: t('attach.add'), about: t('attach.noFile'), disabled: true }
     : attach
@@ -228,15 +294,76 @@ export default function Composer({
   const note = pickers.waiting ? tab?.notice ?? null : null
   const pillStatus = pickers.model?.state === 'pending' ? 'pending' : pickers.model?.state === 'cached' ? 'cached' : 'live'
   const pillTitle = pillStatus === 'pending' ? t('picker.pending') : pillStatus === 'cached' ? t('picker.cached') : null
-  const hasChips = Boolean(attachChips) || images.length > 0
+
+  // ── chip overflow: a hidden measuring row always holds EVERY chip, so widths are known up front;
+  // the visible viewport then renders only what fits (never wraps) and folds the rest into "+N" ──
+  useLayoutEffect(() => {
+    const row = measureRow.current
+    const el = viewport.current
+    if (!row || !el) return
+    const apply = (count, defer) => {
+      if (count === visibleRef.current) return
+      visibleRef.current = count
+      // Observer deliveries defer a frame so the re-render never lands inside them ("RO loop").
+      if (defer) requestAnimationFrame(() => setVisibleChips(count))
+      else setVisibleChips(count)
+    }
+    const compute = (defer) => {
+      for (const child of row.children) {
+        const key = child.dataset.chipKey
+        if (key) chipWidths.current.set(key, child.getBoundingClientRect().width)
+      }
+      const available = el.clientWidth
+      let used = 0
+      let count = 0
+      for (const a of attachments) {
+        const w = chipWidths.current.get(a.key)
+        if (w === undefined) break
+        const next = used + (count ? CHIP_GAP : 0) + w
+        if (next > available + 0.5) break
+        used = next
+        count++
+      }
+      if (count < attachments.length) {
+        const plus = chipWidths.current.get('__plus') ?? PLUS_CHIP_FALLBACK_WIDTH
+        while (count > 0 && used + CHIP_GAP + plus > available + 0.5) {
+          used -= chipWidths.current.get(attachments[count - 1].key) + (count > 1 ? CHIP_GAP : 0)
+          count--
+        }
+      }
+      apply(count, defer)
+    }
+    compute(false) // the measuring row is complete → clamp before paint
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => compute(true))
+    observer?.observe(el)
+    return () => observer?.disconnect()
+  }, [attachmentKeys, attachments.length])
+  const shown = attachments.slice(0, visibleChips)
+  /** One attachment chip; used by the visible viewport and by the hidden measuring row alike. */
+  const renderChip = (a) => (
+    <span
+      class="chip chip-attach"
+      data-attach-kind={a.thumbnail ? 'image' : a.icon === '⧉' ? 'selection' : 'file'}
+      data-attach-source={a.key.startsWith('picked:') ? 'picked' : undefined}
+      data-chip-key={a.key}
+      key={a.key}
+      title={a.title}
+    >
+      {a.thumbnail ? <img class="chip-thumb" src={a.thumbnail} alt="" /> : <span aria-hidden="true">{a.icon}</span>}
+      <span class="chip-name">{a.name}</span>
+      <button class="chip-x" aria-label={a.removeLabel} title={a.removeLabel} onClick={a.remove}>
+        ×
+      </button>
+    </span>
+  )
 
   return (
     <div class="composer" data-composer data-dragging={dragging ? 'true' : 'false'} onDragOver={onDragOver} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
       <div class="composer-toolbar">
         {tab?.usage ? <UsageBar usage={tab.usage} /> : <span class="spacer" />}
-        {files.length > 0 && (
-          <button class="chip chip-changed" data-changed-files={files.length} title={tooltip} onClick={onOpenChanged}>
-            {t(files.length === 1 ? 'chip.changedOne' : 'chip.changedMany', { n: files.length })}
+        {changed.length > 0 && (
+          <button class="chip chip-changed" data-changed-files={changed.length} title={tooltip} onClick={onOpenChanged}>
+            {t(changed.length === 1 ? 'chip.changedOne' : 'chip.changedMany', { n: changed.length })}
           </button>
         )}
         {runtimeLabel && (
@@ -251,14 +378,47 @@ export default function Composer({
           </button>
         )}
       </div>
-      <div class="composer-box" data-busy={busy ? 'true' : 'false'}>
+      <div class="composer-box" data-busy={busy ? 'true' : 'false'} data-attachments={attachments.length} data-hidden-attachments={hiddenCount}>
+        {/* the measuring row lives inside the box as a zero-size clip: every chip at its natural width, never painted */}
+        {attachments.length > 0 && (
+          <div class="chip-measure" ref={measureRow} aria-hidden="true">
+            {attachments.map(renderChip)}
+            <span class="chip chip-attach chip-plus" data-chip-key="__plus">
+              +{Math.max(attachments.length - 1, 1)}
+            </span>
+          </div>
+        )}
         {menuOpen && (
           <div class="attach-menu" role="menu" aria-label={t('attach.menuTitle')}>
+            {attachments.length > 0 && (
+              <>
+                <div class="attach-menu-heading" role="presentation">{t('attach.attachedList', { n: attachments.length })}</div>
+                {attachments.map((a) => (
+                  <div class="attach-item attach-item-attachment" role="menuitem" key={a.key} data-chip-key={a.key} title={a.title}>
+                    <span class="attach-item-icon" aria-hidden="true">{a.icon}</span>
+                    <span class="attach-item-text">
+                      <span class="attach-item-label">{a.name}</span>
+                    </span>
+                    <button class="attach-item-x" aria-label={a.removeLabel} title={a.removeLabel} onClick={a.remove}>
+                      ×
+                    </button>
+                  </div>
+                ))}
+                <div class="attach-menu-sep" role="separator" />
+              </>
+            )}
             <button class="attach-item" role="menuitem" data-action="attach-file" disabled={fileItem.disabled} onClick={() => { onSetAttach(true); setMenuOpen(false) }}>
               <span class="attach-item-icon" aria-hidden="true">📎</span>
               <span class="attach-item-text">
                 <span class="attach-item-label">{fileItem.label}</span>
                 <span class="attach-item-about">{fileItem.about}</span>
+              </span>
+            </button>
+            <button class="attach-item" role="menuitem" data-action="pick-files" onClick={() => { setMenuOpen(false); onPickFiles() }}>
+              <span class="attach-item-icon" aria-hidden="true">📄</span>
+              <span class="attach-item-text">
+                <span class="attach-item-label">{t('attach.addFiles')}</span>
+                <span class="attach-item-about">{t('attach.filesAbout')}</span>
               </span>
             </button>
             <button class="attach-item" role="menuitem" data-action="attach-image" data-available={imagePrompts ? 'true' : 'false'} onClick={() => { setMenuOpen(false); fileInput.current?.click() }}>
@@ -307,6 +467,7 @@ export default function Composer({
             <button
               class="composer-add"
               data-action="attach-menu"
+              data-badge={hiddenCount > 0 ? String(hiddenCount) : undefined}
               title={t('attach.menuTitle')}
               aria-label={t('attach.menuTitle')}
               aria-haspopup="menu"
@@ -317,6 +478,7 @@ export default function Composer({
               <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
                 <path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" />
               </svg>
+              {hiddenCount > 0 && <span class="add-badge" aria-hidden="true">{hiddenCount}</span>}
             </button>
             {pickers.waiting ? (
               <span class="model-pill" data-state="waiting" aria-disabled="true" title={t('config.model')}>
@@ -329,17 +491,17 @@ export default function Composer({
                 {pickers.effort && <Picker hideLabel option={pickers.effort.option} list={pickers.effort.list} value={pickers.effort.value} state={pickers.effort.state} onPick={(v) => pick('reasoning_effort', v)} openNonce={pickerRequest?.configId === 'reasoning_effort' ? pickerRequest.nonce : 0} />}
               </span>
             ) : null}
-            {hasChips && <span class="bar-divider" aria-hidden="true" />}
-            {attachChips}
-            {images.map((img) => (
-              <span class="chip chip-attach chip-image" data-attach-kind="image" key={img.id} title={img.name}>
-                <img class="chip-thumb" src={`data:${img.mimeType};base64,${img.data}`} alt="" />
-                <span class="chip-name">{img.name}</span>
-                <button class="chip-x" aria-label={t('attach.removeImage', { name: img.name })} title={t('attach.removeImage', { name: img.name })} onClick={() => onRemoveImage(img.id)}>
-                  ×
-                </button>
-              </span>
-            ))}
+            {attachments.length > 0 && <span class="bar-divider" aria-hidden="true" />}
+            {attachments.length > 0 && (
+              <div class="chips-viewport" ref={viewport} data-visible={shown.length} data-hidden={hiddenCount}>
+                {shown.map(renderChip)}
+                {hiddenCount > 0 && (
+                  <button class="chip chip-attach chip-plus" data-chip-key="__plus" data-action="attach-menu" title={t('attach.moreTip', { n: hiddenCount })} onClick={() => setMenuOpen(true)}>
+                    +{hiddenCount}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           <div class="composer-bar-right">
             {settings && <PermissionPicker value={settings.permissionMode} onChange={onSetPermissionMode} />}
@@ -377,33 +539,6 @@ export default function Composer({
         }}
       />
     </div>
-  )
-}
-
-/** "📎 <basename>" (tooltip: path · line) and, with a selection, "⧉ N lines · <basename>"; each with an × that detaches. */
-function fileChips(file, t, onDetach) {
-  const name = basename(file.path)
-  const remove = (e) => {
-    e.stopPropagation()
-    onDetach()
-  }
-  return (
-    <>
-      <span class="chip chip-attach" data-attach-kind="file" title={t('attach.fileTip', { path: file.path, line: file.line })}>
-        <span aria-hidden="true">📎</span> {name}
-        <button class="chip-x" aria-label={t('attach.remove')} title={t('attach.remove')} onClick={remove}>
-          ×
-        </button>
-      </span>
-      {file.hasSelection && (
-        <span class="chip chip-attach" data-attach-kind="selection" title={t('attach.fileTip', { path: file.path, line: file.line })}>
-          <span aria-hidden="true">⧉</span> {t('attach.selectionChip', { n: file.selectionLines ?? 0, name })}
-          <button class="chip-x" aria-label={t('attach.remove')} title={t('attach.remove')} onClick={remove}>
-            ×
-          </button>
-        </span>
-      )}
-    </>
   )
 }
 

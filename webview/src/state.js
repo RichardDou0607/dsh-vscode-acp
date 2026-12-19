@@ -25,6 +25,10 @@ export const UI = Object.freeze({
   ADD_IMAGES: 'ui/addImages',
   REMOVE_IMAGE: 'ui/removeImage',
   CLEAR_IMAGES: 'ui/clearImages',
+  /** Picked-file attachments (workspace-relative paths, per tab): add `{ tabId, files }`, remove `{ tabId, path }`, clear `{ tabId }`. */
+  ADD_FILES: 'ui/addFiles',
+  REMOVE_FILE: 'ui/removeFile',
+  CLEAR_FILES: 'ui/clearFiles',
 })
 
 const HOST_TYPES = new Set(Object.values(FROM_HOST))
@@ -48,6 +52,7 @@ export function initialState() {
       sessionPickerOpen: false,
       pickerRequest: null, // { configId, nonce }
       images: {}, // tabId → [{ id, name, mimeType, data, size }] — picked/pasted, not yet sent
+      files: {}, // tabId → [{ path, name, bytes }] — "添加文件…" picks, not yet sent
     },
   }
 }
@@ -79,6 +84,7 @@ export function reducer(state, action) {
           ...state.ui,
           drafts: keepKeys(state.ui.drafts, liveTabs),
           images: keepKeys(state.ui.images, liveTabs),
+          files: keepKeys(state.ui.files, liveTabs),
           collapsedThoughts: keepKeys(state.ui.collapsedThoughts, liveItems),
           expandedTools: keepKeys(state.ui.expandedTools, liveItems),
         },
@@ -108,6 +114,8 @@ export function reducer(state, action) {
       delete drafts[action.tabId]
       const images = { ...state.ui.images }
       delete images[action.tabId]
+      const files = { ...state.ui.files }
+      delete files[action.tabId]
       const dead = new Set((closed?.items ?? []).map((i) => i.id))
       return {
         ...state,
@@ -118,6 +126,7 @@ export function reducer(state, action) {
           ...state.ui,
           drafts,
           images,
+          files,
           collapsedThoughts: dropKeys(state.ui.collapsedThoughts, dead),
           expandedTools: dropKeys(state.ui.expandedTools, dead),
         },
@@ -126,6 +135,13 @@ export function reducer(state, action) {
 
     case FROM_HOST.ACTIVE_FILE:
       return { ...state, activeFile: action.activeFile ?? null }
+
+    case FROM_HOST.PICKED_FILES: {
+      // The host answered "添加文件…": add every picked path once (dedupe by path, keep order).
+      const tabId = action.tabId
+      const next = addFiles(state.ui.files[tabId], action.paths)
+      return next ? { ...state, ui: { ...state.ui, files: { ...state.ui.files, [tabId]: next } } } : state
+    }
 
     case FROM_HOST.ACTIVE_TAB:
       return state.tabs.some((t) => t.tabId === action.tabId) ? { ...state, activeTabId: action.tabId } : state
@@ -164,6 +180,23 @@ export function reducer(state, action) {
       return { ...state, ui: { ...state.ui, images: { ...state.ui.images, [action.tabId]: [] } } }
     }
 
+    case UI.ADD_FILES: {
+      const next = addFiles(state.ui.files[action.tabId], action.files)
+      return next ? { ...state, ui: { ...state.ui, files: { ...state.ui.files, [action.tabId]: next } } } : state
+    }
+
+    case UI.REMOVE_FILE: {
+      const list = state.ui.files[action.tabId]
+      if (!list?.some((f) => f.path === action.path)) return state
+      return { ...state, ui: { ...state.ui, files: { ...state.ui.files, [action.tabId]: list.filter((f) => f.path !== action.path) } } }
+    }
+
+    case UI.CLEAR_FILES: {
+      const list = state.ui.files[action.tabId]
+      if (!list?.length) return state
+      return { ...state, ui: { ...state.ui, files: { ...state.ui.files, [action.tabId]: [] } } }
+    }
+
     case UI.SET_THOUGHT:
       return { ...state, ui: { ...state.ui, collapsedThoughts: { ...state.ui.collapsedThoughts, [action.id]: Boolean(action.collapsed) } } }
 
@@ -190,6 +223,7 @@ export function reducer(state, action) {
 export const activeTab = (state) => state.tabs.find((t) => t.tabId === state.activeTabId) ?? state.tabs[0] ?? null
 export const draftOf = (state, tabId) => state.ui.drafts[tabId] ?? ''
 export const imagesOf = (state, tabId) => state.ui.images[tabId] ?? []
+export const filesOf = (state, tabId) => state.ui.files[tabId] ?? []
 /** Thoughts show while streaming and collapse once complete, unless the user toggled them. */
 export const isThoughtCollapsed = (state, item) => state.ui.collapsedThoughts[item.id] ?? !item.partial
 /** Tool cards open by default only for real failures (a cancelled call is not an error, D-15). */
@@ -202,6 +236,19 @@ function pickActive(tabId, tabs) {
 
 function keepKeys(map, live) {
   return Object.fromEntries(Object.entries(map).filter(([key]) => live.has(key)))
+}
+
+/** Append picked files to a tab's list, deduping by path (existing + within the batch); null when nothing is new. */
+function addFiles(existing, incoming) {
+  const list = Array.isArray(existing) ? existing : []
+  const known = new Set(list.map((f) => f.path))
+  const added = []
+  for (const f of Array.isArray(incoming) ? incoming : []) {
+    if (!f || typeof f.path !== 'string' || known.has(f.path)) continue
+    known.add(f.path)
+    added.push({ path: f.path, name: f.name ?? f.path, bytes: f.bytes ?? 0 })
+  }
+  return added.length ? [...list, ...added] : null
 }
 
 function dropKeys(map, dead) {

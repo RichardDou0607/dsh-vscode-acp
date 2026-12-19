@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks'
 import { FROM_HOST, FROM_WEBVIEW, QUESTION_STATUS, RUNTIME_STATE, TAB_STATUS, THEME } from '../../src/shared/protocol.js'
-import { UI, activeTab as selectActiveTab, draftOf, imagesOf, initialState, isThoughtCollapsed, isToolExpanded, reducer } from './state.js'
+import { UI, activeTab as selectActiveTab, draftOf, imagesOf, filesOf, initialState, isThoughtCollapsed, isToolExpanded, reducer } from './state.js'
 import { parseSlash } from './slash.js'
 import { resolvePickers } from './pickers.js'
 import { I18nContext, normalizeLocale, setLocale, translate } from './i18n/index.js'
@@ -79,6 +79,8 @@ export default function App({ vscode, subscribe }) {
   const tabId = tab?.tabId ?? null
   // Images picked/pasted in this tab, not yet sent (UI-local like the draft; cleared on submit).
   const images = tabId ? imagesOf(state, tabId) : []
+  // Files picked through "添加文件…", not yet sent (workspace-relative paths; the host reads them at send time).
+  const files = tabId ? filesOf(state, tabId) : []
   const imagePrompts = state.settings?.imagePrompts === true
   const permission = tab?.permissions?.[0] ?? null
   const questions = Array.isArray(tab?.questions) ? tab.questions : []
@@ -149,12 +151,13 @@ export default function App({ vscode, subscribe }) {
   /** Slash commands never reach the host (protocol §Webview → host); everything else is a `prompt`. */
   const submit = (raw) => {
     const text = (raw ?? '').trim()
-    if (!tab || (!text && !images.length)) return
+    if (!tab || (!text && !images.length && !files.length)) return
     const slash = parseSlash(text)
     if (!slash) {
-      post({ type: FROM_WEBVIEW.PROMPT, tabId, text, images: images.map(({ mimeType, data, name }) => ({ mimeType, data, name })) })
+      post({ type: FROM_WEBVIEW.PROMPT, tabId, text, images: images.map(({ mimeType, data, name }) => ({ mimeType, data, name })), files: files.map(({ path }) => ({ path })) })
       setDraft('')
       dispatch({ type: UI.CLEAR_IMAGES, tabId })
+      dispatch({ type: UI.CLEAR_FILES, tabId })
       return
     }
     setDraft('')
@@ -388,9 +391,12 @@ export default function App({ vscode, subscribe }) {
         onNewSession={() => post({ type: FROM_WEBVIEW.NEW_SESSION })}
         onSetAttach={(attach) => tabId && post({ type: FROM_WEBVIEW.SET_ATTACH_ACTIVE_FILE, tabId, attach })}
         images={images}
+        files={files}
         imagePrompts={imagePrompts}
         onAddImages={(added) => tabId && dispatch({ type: UI.ADD_IMAGES, tabId, images: added })}
         onRemoveImage={(id) => tabId && dispatch({ type: UI.REMOVE_IMAGE, tabId, id })}
+        onPickFiles={() => tabId && post({ type: FROM_WEBVIEW.PICK_FILES, tabId })}
+        onRemoveFile={(path) => tabId && dispatch({ type: UI.REMOVE_FILE, tabId, path })}
         onSetPermissionMode={(mode) => post({ type: FROM_WEBVIEW.SET_PERMISSION_MODE, mode })}
         onToast={toast}
       />

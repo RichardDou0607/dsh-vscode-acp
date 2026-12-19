@@ -15,7 +15,7 @@ via `acquireVsCodeApi()` once. `dev.html` runs without VS Code and installs a mo
 | `type` | payload | notes |
 | --- | --- | --- |
 | `ready` | — | sent once on load; host answers with a full `snapshot` |
-| `prompt` | `{ tabId, text, images? }` | text is trimmed by the UI; host appends `<ide_opened_file>`/`<ide_selection>` context itself (D-11). `images: [{ name, mimeType, data }]` — canonical base64 (no `data:` prefix), PNG/JPEG/WebP/GIF, ≤ 10 MB each, ≤ 20 per message (`src/shared/images.js`, validated on both sides). The host refuses the whole prompt with a toast when the runtime did not advertise `promptCapabilities.image` (`settings.imagePrompts === false`); otherwise the blocks go on the wire images-first: `[{type:'image', mimeType, data}…, {type:'text', text}]`. Text may be empty for an image-only message. |
+| `prompt` | `{ tabId, text, images?, files? }` | text is trimmed by the UI; host appends `<ide_opened_file>`/`<ide_selection>` context itself (D-11). `images: [{ name, mimeType, data }]` — canonical base64 (no `data:` prefix), PNG/JPEG/WebP/GIF, ≤ 10 MB each, ≤ 20 per message (`src/shared/images.js`, validated on both sides). The host refuses the whole prompt with a toast when the runtime did not advertise `promptCapabilities.image` (`settings.imagePrompts === false`); otherwise the blocks go on the wire images-first: `[{type:'image', mimeType, data}…, {type:'text', text}]`. Text may be empty for an image-only message. `files: [{ path }]` — picked through `pickFiles`, workspace-relative, ≤ 20 (`src/shared/attachments.js`); the host reads each one and appends an `<ide_opened_file path=…>` block after the active file (content inlined when it is text ≤ 32 KB and ≤ `dshAcp.attachFileContentMaxLines` lines and `dshAcp.attachFileContent`, otherwise path only; a path the active file already covers is skipped). A file outside the workspace, unreadable, or over the count refuses the whole prompt with a toast before any ACP call. |
 | `cancel` | `{ tabId }` | stop the in-flight turn |
 | `permission` | `{ tabId, requestId, optionId, rememberKind: boolean }` | answer one approval; `rememberKind=true` asks the policy to auto-allow this tool title for the rest of the session |
 | `newSession` | — | open a fresh tab and make it active |
@@ -30,6 +30,7 @@ via `acquireVsCodeApi()` once. `dev.html` runs without VS Code and installs a mo
 | `setTheme` | `{ theme: 'auto' \| 'dark' \| 'light' }` | header sun/moon button; the host persists `dshAcp.theme` and answers with a new `snapshot` (`settings.theme`) |
 | `setAttachActiveFile` | `{ tabId, attach: boolean }` | the composer's "current file" chip × / re-enable; per tab (`tab.attachActiveFile`) |
 | `setPermissionMode` | `{ mode: 'ask' \| 'allowSameKind' \| 'auto' }` | the composer's **Permissions** picker; the host persists `dshAcp.permissionMode` (global) — its config listener applies the policy, raises/lowers the auto-approve banner and answers with a `snapshot` (`settings.permissionMode`). Unknown modes are ignored (`false`). |
+| `pickFiles` | `{ tabId }` | ➕ → "添加文件…": the host opens `vscode.window.showOpenDialog` (multi-select, workspace folder) and answers with `pickedFiles`; paths outside the workspace folder are refused with a toast. |
 | `deleteSession` | `{ sessionId }` | history row trash: host closes the tab (if open), `session/close`, removes title/index entry and the persisted directory under `DSH_HOME/sessions/<encoded cwd>/<sessionId>/`; answers with `snapshot` + `sessions` |
 | `deleteAllSessions` | `{}` | "清空历史": the same for every session in the index; answers with `snapshot` + `sessions` (empty history) |
 
@@ -49,6 +50,7 @@ sees slash text.
 | `activeTab` | `{ tabId }` | active tab changed host-side |
 | `toast` | `{ level: 'info' \| 'warn' \| 'error', text }` | transient notice |
 | `activeFile` | `{ activeFile }` | the active editor changed: `{ path, line, hasSelection, selectionLines, lines, bytes } \| null` (null = no editor / outside the workspace); also in `snapshot.settings.activeFile`. The host re-reads the active editor when a webview says `ready`, so the **first** snapshot already carries the file VS Code restored on startup (no editor event fires for it). |
+| `pickedFiles` | `{ tabId, paths: [{ path, name, bytes }] }` | answer to `pickFiles`; the webview adds them to that tab's draft attachments (deduped by path, cleared on send). |
 
 Messages are **state, not deltas**: the UI renders `tab` objects as given and
 keeps only UI-local state (input draft, collapsed thoughts, open tool cards) keyed
@@ -66,12 +68,20 @@ only contributes stop / logs / reconnect.
 
 The composer (feedback 2026-12-19, second round) is Claude Code shaped: `[toolbar: usage · changed-files
 chip · runtime chip · bridge dot · model ▾ · effort ▾ · permissions ▾]`, then `[attachment chips: 📎
-current file · ⧉ selection · image thumbnails]`, then one row `➕ | textarea | ↑` — the right button is a
-28 px round brand-filled **send** (arrow) that turns into an outlined **stop** (square) while the turn
-runs. **No hint line**: the "Enter to send" text is gone; the companion state is a tooltip-only dot. `➕`
-opens a two-item menu above the row: *attach current file* (disabled while attached / no editor) and *add
-image…* (file picker; paste and drop work too). When `settings.imagePrompts` is false the image item stays
-visible but its caption says the runtime does not accept images.
+current file · ⧉ selection · 📄 picked files · image thumbnails]`, then one rounded box whose bottom bar
+is `➕ | model · effort pill | 📎 chips … ⚡ permissions ▾ | ↑` — the right button is a 32 px rounded-square
+brand-filled **send** (arrow) that becomes a **stop** (square) while the turn runs. **No hint line**: the
+"Enter to send" text is gone; the companion state is a tooltip-only dot. `➕` opens a menu above the box:
+the attachment list (every chip with its own ×), *attach current file* (disabled while attached / no
+editor), *add files…* and *add image…* (file picker; paste and drop work too). When
+`settings.imagePrompts` is false the image item stays visible but its caption says the runtime does not
+accept images.
+
+**The bar never wraps** (feedback, third round). The pill shrinks with ellipsized selects; the attachment
+viewport renders only the chips that fit (measured from a hidden row that always holds every chip) and
+folds the rest into a `+N` chip that opens the menu; ➕ carries a badge with the hidden count. The whole
+view has a minimum width (`--composer-min-width`, 412 px = the bar's controls at their natural width in
+one line); a narrower side bar scrolls the view sideways instead of re-wrapping anything.
 
 ## Shapes
 

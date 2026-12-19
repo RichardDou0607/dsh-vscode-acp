@@ -19,6 +19,8 @@ export const FROM_WEBVIEW = Object.freeze({
   SET_ATTACH_ACTIVE_FILE: 'setAttachActiveFile',
   /** Composer "权限" picker: writes `dshAcp.permissionMode` (the existing config-change path applies it). */
   SET_PERMISSION_MODE: 'setPermissionMode',
+  /** ➕ → "添加文件…": the host opens a workspace file dialog and answers with `pickedFiles`. */
+  PICK_FILES: 'pickFiles',
   DELETE_SESSION: 'deleteSession',
   DELETE_ALL_SESSIONS: 'deleteAllSessions',
 })
@@ -39,6 +41,8 @@ export const FROM_HOST = Object.freeze({
   ACTIVE_TAB: 'activeTab',
   TOAST: 'toast',
   ACTIVE_FILE: 'activeFile',
+  /** Answer to `pickFiles`: `{ tabId, paths: [{ path, name, bytes }] }` (workspace-relative; the UI adds them as chips). */
+  PICKED_FILES: 'pickedFiles',
 })
 
 export const RUNTIME_STATE = Object.freeze({

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { initialState, reducer, UI, imagesOf, draftOf } from '../../webview/src/state.js'
+import { initialState, reducer, UI, imagesOf, filesOf, draftOf } from '../../webview/src/state.js'
 import { FROM_HOST } from '../../src/shared/protocol.js'
 
 const img = (id) => ({ id, name: `${id}.png`, mimeType: 'image/png', data: 'AAAA', size: 3 })
@@ -37,4 +37,27 @@ test('composer images survive a snapshot for live tabs and are dropped with a cl
   s = reducer(s, { type: FROM_HOST.CLOSED, tabId: 'a' })
   assert.deepEqual(imagesOf(s, 'a'), [])
   assert.equal('a' in s.ui.images, false)
+})
+
+test('picked files: host pickedFiles / ADD_FILES dedupe by path (existing + within a batch), remove is a no-op when absent, cleared with images on send, dropped with the tab', () => {
+  let s = initialState()
+  s = reducer(s, { type: FROM_HOST.PICKED_FILES, tabId: 'a', paths: [{ path: 'src/x.ts', name: 'x.ts', bytes: 10 }, { path: 'src/y.ts' }] })
+  assert.deepEqual(filesOf(s, 'a'), [{ path: 'src/x.ts', name: 'x.ts', bytes: 10 }, { path: 'src/y.ts', name: 'src/y.ts', bytes: 0 }], 'missing name/bytes are filled from the path')
+  s = reducer(s, { type: FROM_HOST.PICKED_FILES, tabId: 'a', paths: [{ path: 'src/x.ts' }, { path: 'src/x.ts' }, { path: 'src/z.ts' }] })
+  assert.deepEqual(filesOf(s, 'a').map((f) => f.path), ['src/x.ts', 'src/y.ts', 'src/z.ts'], 'an already-picked path is not added twice, nor twice within one batch')
+  assert.equal(reducer(s, { type: FROM_HOST.PICKED_FILES, tabId: 'a', paths: [{ path: 'src/x.ts' }] }), s, 'nothing new → same state')
+  assert.equal(reducer(s, { type: FROM_HOST.PICKED_FILES, tabId: 'a', paths: 'junk' }), s)
+  s = reducer(s, { type: UI.ADD_FILES, tabId: 'b', files: [{ path: 'README.md' }, { path: 'README.md' }] })
+  assert.deepEqual(filesOf(s, 'b').map((f) => f.path), ['README.md'])
+  s = reducer(s, { type: UI.REMOVE_FILE, tabId: 'a', path: 'src/y.ts' })
+  assert.deepEqual(filesOf(s, 'a').map((f) => f.path), ['src/x.ts', 'src/z.ts'])
+  assert.equal(reducer(s, { type: UI.REMOVE_FILE, tabId: 'a', path: 'nope' }), s, 'unknown path → same state')
+  s = reducer(s, { type: UI.CLEAR_FILES, tabId: 'a' })
+  assert.deepEqual(filesOf(s, 'a'), [])
+  assert.equal(reducer(s, { type: UI.CLEAR_FILES, tabId: 'a' }), s, 'already clear → same state')
+  s = reducer(s, { type: FROM_HOST.SNAPSHOT, runtime: null, tabs: [tab('b')], activeTabId: 'b', sessions: [], settings: {} })
+  assert.deepEqual(filesOf(s, 'b').map((f) => f.path), ['README.md'], 'live tabs keep their picks across a snapshot')
+  s = reducer(s, { type: FROM_HOST.CLOSED, tabId: 'b' })
+  assert.deepEqual(filesOf(s, 'b'), [])
+  assert.deepEqual(filesOf(s, 'zzz'), [])
 })

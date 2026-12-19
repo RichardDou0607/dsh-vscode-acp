@@ -101,7 +101,7 @@
       .dev-frame {
         flex: 1 1 auto;
         min-height: 0;
-        width: 360px;
+        width: 416px; /* above --composer-min-width; the toolbar cycles 320 (below) / 416 / 900 */
         max-width: 100%;
         display: flex;
         flex-direction: column;
@@ -135,7 +135,7 @@
   <body data-vscode-theme-kind="dark" data-vscode-theme-name="dev-dark">
     <div class="dev-toolbar" role="toolbar" aria-label="Dev harness">
       <span class="dev-label">dev harness</span>
-      <button class="btn btn-secondary btn-sm" id="btn-width" title="Toggle between the side-bar and editor-tab widths">Width: 360px</button>
+      <button class="btn btn-secondary btn-sm" id="btn-width" title="Cycle the frame width: 320 (below the chat's minimum → sideways scroll) → 416 (side bar) → 900 (editor tab)">Width: 416px</button>
       <button class="btn btn-secondary btn-sm" id="btn-theme" title="Swap data-vscode-theme-kind">Theme: dark</button>
       <button class="btn btn-secondary btn-sm" id="btn-error" title="Post a reconnecting runtime with a banner">Show error/disconnected</button>
       <button class="btn btn-secondary btn-sm" id="btn-bridge" title="Cycle runtime.bridge: connected → disconnected → unavailable">Bridge: connected</button>

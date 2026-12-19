@@ -45,18 +45,24 @@ npm run test:installed   # the packaged VSIX (unpacks *.vsix), real ~/.dsh, zh-C
 npm run package          # dsh-vscode-acp-<version>.vsix (local install only)
 ```
 
-Install the VSIX with `code --install-extension dsh-vscode-acp-0.6.0.vsix`, then open the **DSH**
+Install the VSIX with `code --install-extension dsh-vscode-acp-0.6.1.vsix`, then open the **DSH**
 view — it lives in the **Secondary Side Bar** on the right (top-right "DSH" icon). One compact
 header: the current session's title (click to switch or close open sessions), **+** for a new
 session and a **history** button listing every session across all folders; model / reasoning
 pickers are usable the moment a session is created (a cached model list shows instantly while the
 runtime connects, and a model chosen before the session exists is applied as soon as it does). The
-composer is Claude Code shaped: one row `➕ | textarea | ↑` with the round **send** button at the right
-edge (an outlined **stop** square while the agent works, Enter sends, Shift+Enter is a newline, no hint
-line). `➕` attaches the **current file** (the file VS Code restored on startup is already there as a 📎
-chip — × keeps it out of that session) or **adds images** (file picker, paste, or drop; PNG/JPEG/WebP/GIF,
-≤ 10 MB each, ≤ 20 per message, shown as thumbnail chips until sent). The toolbar carries model /
-reasoning-effort / **permissions** pickers (the latter writes `dshAcp.permissionMode`). The same **DSH icon also sits in the editor
+composer is Claude Code shaped: one rounded box with the text on top and, inside it at the bottom, the
+control bar `➕ | model · effort pill | 📎 chips … ⚡ permissions ▾ | ↑` — the 32 px rounded-square
+brand-filled **send** button at the right edge (a **stop** square while the agent works; Enter sends,
+Shift+Enter is a newline, no hint line). **The bar never wraps**: a long model name is ellipsized, and
+attachment chips beyond what fits fold into a `+N` chip (with a count badge on ➕) that opens the list.
+The view has a minimum width (412 px); a narrower side bar scrolls sideways instead. `➕` attaches the
+**current file** (the file VS Code restored on startup is already there as a 📎 chip — × keeps it out of
+that session), **adds files** (multi-select from the workspace; small text files are inlined as
+`<ide_opened_file>` blocks, larger or binary ones travel by path; ≤ 20 per message) or **adds images**
+(file picker, paste, or drop; PNG/JPEG/WebP/GIF, ≤ 10 MB each, ≤ 20 per message, shown as thumbnail
+chips until sent). The bar carries the model / reasoning-effort pill and the **permissions** chip (writes
+`dshAcp.permissionMode`). The same **DSH icon also sits in the editor
 title bar, top right** (where Claude Code puts its button) — it shows even when the Secondary Side
 Bar is hidden and opens it; hide it with `dshAcp.hideTitleBarButton`. For development press F5
 ("Run Extension").

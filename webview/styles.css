@@ -118,6 +118,15 @@ html:not([data-dsh-theme]) body[data-vscode-theme-kind="dark"] {
 
 /* ---------- base ---------- */
 
+:root {
+  /**
+   * Narrowest the chat is drawn at: the composer bar (➕ · model pill · ⚡ permissions · ↑) fits on
+   * one line with a readable pill. Below it the whole view scrolls horizontally instead of wrapping
+   * the bar (feedback: long model names and many attachments must never wrap). Chips collapse into "+N".
+   */
+  --composer-min-width: 412px;
+}
+
 html {
   height: 100%;
 }
@@ -128,7 +137,8 @@ body {
   padding: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow-x: auto; /* narrower than --composer-min-width → scroll sideways, never re-wrap the bar */
+  overflow-y: hidden;
   background: var(--dsw-bg-base);
   color: var(--dsw-label-primary);
   font-family: var(--vscode-font-family);
@@ -155,7 +165,7 @@ body {
   position: relative; /* anchor for the session modal */
   flex: 1 1 auto;
   min-height: 0;
-  min-width: 0;
+  min-width: var(--composer-min-width);
   display: flex;
   flex-direction: column;
 }
@@ -1314,10 +1324,10 @@ a:hover {
   opacity: 0.6;
 }
 
-/* the control bar lives inside the frame, under the text (Claude Code) */
+/* the control bar lives inside the frame, under the text (Claude Code) — and never wraps */
 .composer-bar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -1326,11 +1336,12 @@ a:hover {
 
 .composer-bar-left {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden; /* chips beyond what fits are not drawn (collapsed into "+N" by measurement) */
 }
 
 /* send/stop and the permission chip never separate: they wrap to their own line as one group */
@@ -1342,8 +1353,9 @@ a:hover {
   margin-left: auto;
 }
 
-/* ➕: borderless ghost square (the frame already draws the edge) */
+/* ➕: borderless ghost square (the frame already draws the edge); carries the hidden-attachment count */
 .composer-add {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1367,13 +1379,33 @@ a:hover {
   color: var(--dsw-label-primary);
 }
 
+/* badge on ➕: how many attachments are folded away (only while some are) */
+.add-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--dsw-brand);
+  color: var(--dsw-bg-base);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  pointer-events: none;
+}
+
 /* model · effort pill: two caret-less selects in one grey capsule */
 .model-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex: 0 1 auto; /* yields to the chips first; its selects ellipsize instead of wrapping */
   min-width: 0;
   max-width: 200px;
+  overflow: hidden;
   height: 26px;
   padding: 0 8px;
   border-radius: 13px;
@@ -1392,6 +1424,7 @@ a:hover {
 
 .model-pill .picker {
   gap: 0;
+  min-width: 0;
 }
 
 .model-pill .picker select {
@@ -1443,12 +1476,59 @@ a:hover {
   background: var(--dsw-border-l2);
 }
 
-/* attachment chips live in the bar; thumbnails for images (data: URL, allowed by the shell CSP) */
+/* attachment chips live in the bar's viewport; thumbnails for images (data: URL, allowed by the shell CSP) */
 .chip-attach {
+  flex: none;
   height: 24px;
   padding: 0 4px 0 8px;
   color: var(--dsw-label-secondary);
   background: var(--dsw-bg-layer-2);
+}
+
+/* only the chips that fit are rendered; nothing in here ever wraps */
+.chips-viewport {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  flex: 1 0 48px; /* keeps room for the "+N" chip; the pill shrinks first */
+  min-width: 0;
+  overflow: hidden;
+}
+
+/*
+ * hidden measuring row: a zero-size clip pinned to the box's top-left corner. Its children lay out at
+ * their natural width (that is the point) but are never painted and never add scrollable overflow.
+ */
+.chip-measure {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/*
+ * Inside the zero-wide clip the chips must not collapse: `min-width: max-content` keeps each at its
+ * natural width (a `width: max-content` on a flex item of a 0-wide container resolves to ~12 px here),
+ * while the row itself stays 0×0 and adds no scrollable overflow.
+ */
+.chip-measure .chip-attach {
+  flex: none;
+  min-width: max-content;
+}
+
+/* "+N": the attachments that did not fit; opens the ➕ menu's attachment list */
+.chip-plus {
+  padding: 0 8px;
+  color: var(--dsw-label-primary);
+  font-weight: 500;
 }
 
 .chip-image {
@@ -1559,6 +1639,45 @@ a:hover {
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-bg-layer-1);
   box-shadow: var(--dsw-shadow-lv2);
+}
+
+/* the ➕ menu's attachment list (every attachment with its own ×, including the folded-away ones) */
+.attach-menu-heading {
+  padding: 4px 8px 2px;
+  color: var(--dsw-label-tertiary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.attach-menu-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--dsw-hairline);
+}
+
+.attach-item-attachment {
+  cursor: default;
+}
+
+.attach-item-x {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--dsw-label-caption);
+  line-height: 1;
+}
+
+.attach-item-x:hover {
+  background: var(--dsw-interactive-bg-hover);
+  color: var(--dsw-label-primary);
 }
 
 .slash-menu {

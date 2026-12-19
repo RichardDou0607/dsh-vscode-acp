@@ -496,6 +496,17 @@
       case 'setAttachActiveFile':
         patchTab(msg.tabId, (t) => ({ ...t, attachActiveFile: Boolean(msg.attach) }))
         break
+      case 'pickFiles': {
+        // Host: vscode.window.showOpenDialog (multi-select) → pickedFiles with workspace-relative paths.
+        const paths = [
+          { path: 'src/controller.js', name: 'controller.js', bytes: 41000 },
+          { path: 'webview/src/components/Composer.jsx', name: 'Composer.jsx', bytes: 22000 },
+          { path: 'docs/webview-protocol.md', name: 'webview-protocol.md', bytes: 12000 },
+        ]
+        record('⚙', { type: 'pickFiles', tabId: msg.tabId })
+        setTimeout(() => send({ type: 'pickedFiles', tabId: msg.tabId, paths }), 150)
+        break
+      }
       case 'setPermissionMode': {
         // Host: persist dshAcp.permissionMode → config listener sets the policy, shows the auto banner, broadcasts a snapshot.
         settings = { ...settings, permissionMode: msg.mode }
@@ -555,6 +566,8 @@
         const id = `u-m${++seq}`
         const images = Array.isArray(msg.images) ? msg.images : []
         if (images.length) record('⚙', { type: 'prompt.images', images: images.map((i) => ({ name: i.name, mimeType: i.mimeType, bytes: Math.floor((i.data?.length ?? 0) * 0.75) })) })
+        const picked = Array.isArray(msg.files) ? msg.files : []
+        if (picked.length) record('⚙', { type: 'prompt.files', files: picked.map((f) => f.path) })
         patchTab(msg.tabId, (t) => ({
           ...t,
           status: 'streaming',
@@ -562,7 +575,14 @@
           notice: null,
           items: [
             ...t.items,
-            { kind: 'user', id, text: msg.text, ...(images.length ? { attachments: images.map((i) => ({ kind: 'image', path: i.name, lines: null })) } : {}) },
+            {
+              kind: 'user',
+              id,
+              text: msg.text,
+              ...(images.length || picked.length
+                ? { attachments: [...picked.map((f) => ({ kind: 'file', path: f.path, lines: null })), ...images.map((i) => ({ kind: 'image', path: i.name, lines: null }))] }
+                : {}),
+            },
             { kind: 'assistant', id: `a-${id}`, messageId: `m-${id}`, text: 'Working on it', partial: true },
           ],
         }))
@@ -740,7 +760,18 @@
   // ---------------------------------------------------------------------------
   // Harness toolbar
   // ---------------------------------------------------------------------------
-  let wide = false
+  // Frame widths the "Width" button cycles: 320 is below the chat's --composer-min-width (the view
+  // then scrolls sideways instead of wrapping the bar), 416 is a side bar, 900 an editor tab.
+  const WIDTHS = [320, 416, 900]
+  let widthIndex = 1
+  // `dev.html?width=900` starts at a given width (audits and screenshots do not click the toolbar).
+  const wantedWidth = Number(new URLSearchParams(location.search).get('width'))
+  if (WIDTHS.includes(wantedWidth)) widthIndex = WIDTHS.indexOf(wantedWidth)
+  if (widthIndex !== 1) {
+    frame.style.width = `${WIDTHS[widthIndex]}px`
+    frame.classList.toggle('wide', WIDTHS[widthIndex] >= 900)
+    $('btn-width').textContent = `Width: ${WIDTHS[widthIndex]}px`
+  }
   // `dev.html#light` (or `?theme=light`) starts in the light theme — handy for screenshots / audits; default is dark.
   const initialTheme = new URLSearchParams(location.search).get('theme') ?? (location.hash === '#light' ? 'light' : 'dark')
   let dark = initialTheme !== 'light'
@@ -755,9 +786,10 @@
   }
 
   $('btn-width').addEventListener('click', (e) => {
-    wide = !wide
-    frame.classList.toggle('wide', wide)
-    e.currentTarget.textContent = wide ? 'Width: 900px' : 'Width: 360px'
+    widthIndex = (widthIndex + 1) % WIDTHS.length
+    frame.style.width = `${WIDTHS[widthIndex]}px`
+    frame.classList.toggle('wide', WIDTHS[widthIndex] >= 900)
+    e.currentTarget.textContent = `Width: ${WIDTHS[widthIndex]}px`
   })
 
   $('btn-theme').addEventListener('click', () => {
