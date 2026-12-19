@@ -92,9 +92,14 @@ export class AcpClient extends EventEmitter {
     return result.sessions ?? []
   }
 
-  async resumeSession({ sessionId, cwd }) {
+  /**
+   * Resume a persisted session. DSH's extension accepts the same `mcpServers` as `session/new`
+   * and re-mounts them (verified by spike/acp-probe-resume-mcp.mjs); without it the resumed
+   * session loses every MCP tool ("unknown tool") — so the controller always passes the IDE server.
+   */
+  async resumeSession({ sessionId, cwd, mcpServers = [] }) {
     this.#assertConnected()
-    await this.#request(methods.agent.session.resume, { sessionId, cwd }, this.timeoutMs)
+    await this.#request(methods.agent.session.resume, { sessionId, cwd, mcpServers }, this.timeoutMs)
   }
 
   async closeSession({ sessionId }) {

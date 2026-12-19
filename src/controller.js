@@ -9,9 +9,11 @@
  */
 import * as vscode from 'vscode'
 import { randomUUID } from 'node:crypto'
+import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
-import { isAbsolute, relative } from 'node:path'
+import { isAbsolute, relative, sep } from 'node:path'
 import { EventEmitter } from 'node:events'
+import { promisify } from 'node:util'
 import { resolveRuntime, DEFAULT_PIN, compareVersions, parseVersion } from './runtime/resolver.js'
 import { ProcessManager } from './runtime/process.js'
 import { AcpClient } from './acp/client.js'
@@ -20,14 +22,19 @@ import { createTab, setUserMessage, applyUpdate, addPermission, resolvePermissio
 import { buildPromptText } from './session/attach.js'
 import { PermissionPolicy } from './session/permission.js'
 import { SessionRegistry } from './session/registry.js'
-import { createIdeTools, startIdeMcpServer } from './ide-mcp/server.js'
+import { startIdeMcpServer } from './ide-mcp/server.js'
+import { createIdeTools } from './ide-mcp/tools.js'
+import { DiffReviewManager } from './ide-mcp/diff-review.js'
 import { WebviewBridge } from './webview/bridge.js'
 import { FROM_WEBVIEW, FROM_HOST, RUNTIME_STATE, TAB_STATUS, BANNER_ACTION, PERMISSION_MODE } from './shared/protocol.js'
 
 const STATE_KEY = 'dshAcp.registry'
 const TITLES_KEY = 'dshAcp.sessionTitles'
 const TOKEN_KEY = 'dshAcp.ideMcpToken'
+const ACCEPTED_KEY = 'dshAcp.acceptedChanges'
 const DOCS_URL = 'https://github.com/deepseek-ai/deepseek-harness'
+const execFileAsync = promisify(execFile)
+const AUTO_BANNER = 'Auto-approve is ON: every sandbox escalation is allowed without asking (dshAcp.permissionMode = auto).'
 
 export class Controller {
   constructor({ log, secrets, workspaceState, globalState, command = process.execPath }) {
@@ -48,9 +55,22 @@ export class Controller {
     this.starting = null
     this.stopping = false
     this.runtime = { state: RUNTIME_STATE.UNRESOLVED, attempt: 0, version: null, source: null, banner: null }
+    /** Paths written by accepted openDiff proposals (PLAN Phase 2 task 4); workspace-scoped like the registry. */
+    this.accepted = new Set(workspaceState.get(ACCEPTED_KEY) ?? [])
+    this.diffReview = new DiffReviewManager({ log, onAccepted: (abs) => this.#recordAccepted(abs) })
     this._onDidChangeSessions = new vscode.EventEmitter()
     this.onDidChangeSessions = this._onDidChangeSessions.event
+    this._onDidChangeAccepted = new vscode.EventEmitter()
+    this.onDidChangeAccepted = this._onDidChangeAccepted.event
     this.settings = () => this.#readSettings()
+    this.configSub = vscode.workspace.onDidChangeConfiguration((e) => {
+      if (!e.affectsConfiguration('dshAcp.permissionMode')) return
+      const mode = this.settings().permissionMode
+      this.policy.setMode(mode)
+      if (mode === PERMISSION_MODE.AUTO) this.#setRuntime({ banner: { kind: 'warn', text: AUTO_BANNER } })
+      else if (this.runtime.banner?.text === AUTO_BANNER) this.#setRuntime({ banner: null })
+      this.#broadcastSnapshot()
+    })
   }
 
   // ───────────────────────── settings / paths ─────────────────────────
@@ -108,7 +128,7 @@ export class Controller {
     let token = await this.secrets.get(TOKEN_KEY)
     if (!token) { token = randomUUID(); await this.secrets.store(TOKEN_KEY, token) }
     if (this.mcp) { await this.mcp.close().catch(() => {}); this.mcp = null }
-    this.mcp = await startIdeMcpServer({ port: settings.ideMcpPort, token, tools: createIdeTools({ getDiagnostics: (uri) => vscode.languages.getDiagnostics(uri), asRelativePath: (p) => this.#relative(p) }), log: this.log })
+    this.mcp = await startIdeMcpServer({ port: settings.ideMcpPort, token, tools: this.#ideTools(), log: this.log })
 
     this.acp = new AcpClient({ log: this.log, name: 'dsh-vscode-acp' })
     this.acp.onUpdate = (params) => this.#onUpdate(params)
@@ -149,6 +169,7 @@ export class Controller {
       const features = await this.acp.initialize()
       const settings = this.settings()
       const banner = []
+      if (settings.permissionMode === PERMISSION_MODE.AUTO) banner.unshift(AUTO_BANNER)
       const pinned = parseVersion(settings.pinVersion)
       if (this.resolved?.version && pinned && compareVersions(parseVersion(this.resolved.version), pinned) < 0) banner.push(`Running dsh ${this.resolved.version}; ${settings.pinVersion} is the version this build was verified against.`)
       if (this.mcp?.fellBack) banner.push(`IDE tools port ${settings.ideMcpPort} was busy; using ${this.mcp.port}. Sessions restored from an earlier window may have lost IDE tools.`)
@@ -175,7 +196,7 @@ export class Controller {
     for (const [tabId, tab] of this.tabs) {
       if (!tab.sessionId) continue
       try {
-        await this.acp.resumeSession({ sessionId: tab.sessionId, cwd: tab.cwd || this.workspaceCwd })
+        await this.acp.resumeSession({ sessionId: tab.sessionId, cwd: tab.cwd || this.workspaceCwd, mcpServers: this.#ideMcpServers() })
         const wasInFlight = this.registry.tabs.get(tabId)?.inFlight
         this.registry.setInFlight(tabId, false)
         const notice = wasInFlight
@@ -199,6 +220,8 @@ export class Controller {
     await this.mcp?.close().catch(() => {})
     this.mcp = null
     this.acp?.close()
+    this.diffReview?.dispose()
+    this.configSub?.dispose()
   }
 
   async reconnect() {
@@ -207,6 +230,99 @@ export class Controller {
     this.#broadcastRuntime()
     if (this.pm) this.pm.reconnect()
     else await this.start()
+  }
+
+  // ───────────────────────── IDE tools (Phase 2) ─────────────────────────
+
+  /** The IDE MCP server as an ACP `mcpServers` entry — for `session/new` AND `session/resume` (D-8). */
+  #ideMcpServers() {
+    if (!(this.acp?.features?.mcp.http) || !this.mcp) return []
+    return [{ type: 'http', name: 'vscode', url: this.mcp.url, headers: [{ name: 'Authorization', value: `Bearer ${this.mcp.token}` }] }]
+  }
+
+  #ideTools() {
+    return createIdeTools({
+      log: this.log,
+      roots: () => (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
+      cwd: () => this.workspaceCwd,
+      asRelativePath: (p) => this.#relative(p),
+      getDiagnostics: (uri) => vscode.languages.getDiagnostics(uri),
+      getOpenEditors: () => {
+        if (!this.settings().attachOpenFile) return null
+        const active = vscode.window.activeTextEditor
+        const roots = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath)
+        return vscode.window.visibleTextEditors
+          .map((e) => ({ e, abs: e.document.uri.fsPath }))
+          .filter(({ abs }) => roots.some((r) => abs === r || abs.startsWith(r + sep)))
+          .map(({ e, abs }) => ({ path: this.#relative(abs), line: e.selection.active.line + 1, isActive: e === active, isSelected: !e.selection.isEmpty }))
+      },
+      openDiff: (args) => this.diffReview.open(args),
+      diffResult: (tabName) => this.diffReview.resultByName(tabName),
+      closeTab: (tabName) => this.diffReview.closeByName(tabName),
+      closeAllDiffTabs: () => this.diffReview.closeAll(),
+      openFile: async ({ abs, line, column }) => {
+        const doc = await vscode.workspace.openTextDocument(abs)
+        const l = Math.max(0, (line ?? 1) - 1), c = Math.max(0, (column ?? 1) - 1)
+        await vscode.window.showTextDocument(doc, { preview: true, selection: line ? new vscode.Range(l, c, l, c) : undefined })
+        return `OPENED ${this.#relative(abs)}${line ? `:${line}` : ''}`
+      },
+    })
+  }
+
+  #recordAccepted(abs) {
+    this.accepted.add(abs)
+    this.workspaceState.update(ACCEPTED_KEY, [...this.accepted]).catch((e) => this.log.warn(`persist accepted changes failed: ${e.message}`))
+    this._onDidChangeAccepted.fire(undefined)
+  }
+
+  /** Repository root for `dir` via the built-in git extension, falling back to the git CLI. */
+  async #gitTopLevel(dir) {
+    try {
+      const gitExt = vscode.extensions.getExtension('vscode.git')
+      if (gitExt?.isActive) {
+        const api = gitExt.exports.getAPI(1)
+        const repo = api.repositories.find((r) => dir === r.rootUri.fsPath || dir.startsWith(r.rootUri.fsPath + sep))
+        if (repo) return repo.rootUri.fsPath
+      }
+    } catch (error) { this.log.debug(`git extension lookup failed: ${error.message}`) }
+    try { return (await execFileAsync('git', ['rev-parse', '--show-toplevel'], { cwd: dir, timeout: 5_000 })).stdout.trim() || null }
+    catch (error) { this.log.debug(`git rev-parse failed for ${dir}: ${error.message}`); return null }
+  }
+
+  /** "Review Session Changes": read-only diff of everything accepted through openDiff (Phase 2 task 4). */
+  async reviewChanges() {
+    const paths = [...this.accepted]
+    if (!paths.length) { vscode.window.showInformationMessage('DSH: no accepted changes in this workspace yet.'); return }
+    const sections = []
+    for (const root of (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath)) {
+      const inside = paths.filter((p) => p === root || p.startsWith(root + sep))
+      if (!inside.length) continue
+      const repoRoot = await this.#gitTopLevel(root)
+      if (!repoRoot) { sections.push(`# ${root} (not a git repository)\nAccepted files:\n${inside.map((p) => '- ' + relative(root, p)).join('\n')}\n`); continue }
+      const rel = inside.map((p) => relative(repoRoot, p))
+      const run = (args) => execFileAsync('git', ['--no-pager', ...args, '--', ...rel], { cwd: repoRoot, maxBuffer: 32 * 1024 * 1024, timeout: 20_000 })
+        .then((r) => r.stdout, (error) => { this.log.debug(`git ${args[0]} failed: ${error.message}`); return '' })
+      const [status, diff, untracked] = await Promise.all([run(['status', '--porcelain']), run(['diff', '--no-color', 'HEAD']), run(['ls-files', '--others', '--exclude-standard'])])
+      const label = relative(root, repoRoot)
+      const body = [status ? `Working tree status:\n${status}` : '', diff ? `Diff against HEAD:\n${diff}` : '', untracked ? `New (untracked) files:\n${untracked}` : '']
+        .filter(Boolean).join('\n\n') || 'No git differences reported for these files (unchanged, git-ignored, or outside the index).'
+      sections.push([`# ${label.startsWith('..') ? repoRoot : (label || root)}`, `Accepted files:\n${rel.map((p) => '- ' + p).join('\n')}`, body].join('\n\n') + '\n')
+    }
+    const doc = await vscode.workspace.openTextDocument({ language: 'diff', content: `# DSH session changes — accepted through openDiff (${paths.length} file(s))\n${paths.map((p) => '#   ' + p).join('\n')}\n\n${sections.join('\n')}` })
+    await vscode.window.showTextDocument(doc, { preview: true })
+    return doc
+  }
+
+  /** `vscode://<publisher>.dsh-vscode-acp/open?prompt=&session=` (Phase 2 task 5). */
+  async handleDeepLink(uri) {
+    if (uri.path.replace(/^\//, '') !== 'open') return false
+    const q = new URLSearchParams(uri.query)
+    const prompt = q.get('prompt')?.trim()
+    const session = q.get('session')?.trim()
+    const tabId = session ? await this.resumeSession(session) : this.newSession()
+    if (prompt) void this.sendPrompt(tabId, prompt) // never block the URI handler on a whole turn
+    this.events.emit('didChangeTabs')
+    return true
   }
 
   // ───────────────────────── tabs ─────────────────────────
@@ -234,7 +350,7 @@ export class Controller {
     this.tabs.set(tabId, tab)
     if (this.runtime.state === RUNTIME_STATE.READY && this.acp?.features?.session.resume) {
       try {
-        await this.acp.resumeSession({ sessionId, cwd: tab.cwd })
+        await this.acp.resumeSession({ sessionId, cwd: tab.cwd, mcpServers: this.#ideMcpServers() })
         this.tabs.set(tabId, { ...tab, status: TAB_STATUS.IDLE, notice: 'Session resumed. Earlier messages are not replayed by ACP; they remain in the desktop app\'s transcript.' })
       } catch (error) {
         this.tabs.set(tabId, failTurn({ ...tab, inFlight: false }, userMessage(classifyError(error))))
@@ -284,9 +400,7 @@ export class Controller {
     try {
       let current = tab
       if (!current.sessionId) {
-        const settings = this.settings()
-        const mcpServers = this.acp.features?.mcp.http && this.mcp ? [{ type: 'http', name: 'vscode', url: this.mcp.url, headers: [{ name: 'Authorization', value: `Bearer ${this.mcp.token}` }] }] : []
-        const created = await this.acp.newSession({ cwd: current.cwd, mcpServers })
+        const created = await this.acp.newSession({ cwd: current.cwd, mcpServers: this.#ideMcpServers() })
         current = setSession(current, created)
         this.registry.bind(tabId, created.sessionId)
       }

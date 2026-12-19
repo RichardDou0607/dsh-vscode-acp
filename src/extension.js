@@ -56,10 +56,7 @@ export async function activate(context) {
   const chatView = new ChatViewProvider(controller, context.extensionUri)
   const editorTabs = new Map()
 
-  const focusChat = async () => {
-    if (!chatView.attached) await vscode.commands.executeCommand('dshAcp.chat.focus')
-    else await vscode.commands.executeCommand('dshAcp.chat.focus')
-  }
+  const focusChat = () => vscode.commands.executeCommand('dshAcp.chat.focus')
   const openInEditor = async () => {
     const panel = vscode.window.createWebviewPanel('dshAcp.chat', 'DSH Chat', vscode.ViewColumn.Beside, { retainContextWhenHidden: true, enableScripts: true })
     const handle = controller.attachWebview(panel.webview, context.extensionUri)
@@ -73,11 +70,20 @@ export async function activate(context) {
   const command = (id, fn, treeEffect = true) => vscode.commands.registerCommand(id, async (...args) => {
     try { const r = await fn(...args); if (treeEffect) tree.refresh(); return r } catch (error) { log.error(`${id}: ${error.message}`); vscode.window.showErrorMessage(`DSH: ${error.message}`) }
   })
+  const diffCommand = async (id, action) => {
+    const done = await controller.diffReview[action]()
+    if (!done) vscode.window.setStatusBarMessage('DSH: no pending proposal in the active editor.', 2_500)
+  }
 
   context.subscriptions.push(
     channel,
     vscode.window.registerTreeDataProvider('dshAcp.sessions', tree),
     vscode.window.registerWebviewViewProvider('dshAcp.chat', chatView, { webviewOptions: { retainContextWhenHidden: true } }),
+    // Phase 2: diff review buttons (editor title when the active document is a DSH proposal), session review, deep link.
+    command('dshAcp.diff.accept', () => diffCommand('dshAcp.diff.accept', 'accept'), false),
+    command('dshAcp.diff.reject', () => diffCommand('dshAcp.diff.reject', 'reject'), false),
+    command('dshAcp.reviewChanges', () => controller.reviewChanges(), false),
+    vscode.window.registerUriHandler({ handleUri: (uri) => { controller.handleDeepLink(uri).then((ok) => { if (ok) return focusChat() }).catch((error) => log.error(`deep link failed: ${error.message}`)) } }),
     command('dshAcp.openChat', () => focusChat(), false),
     command('dshAcp.openChatTab', () => openInEditor(), false),
     command('dshAcp.focusChat', () => focusChat(), false),
@@ -98,11 +104,21 @@ export async function activate(context) {
     { dispose: () => { for (const h of editorTabs.values()) h.dispose(); } },
   )
   controller.events.on('didChangeTabs', () => tree.refresh())
-  context.subscriptions.push({ dispose: () => controller.stop() })
+  activeController = controller
+  context.subscriptions.push({ dispose: () => { if (activeController === controller) activeController = null } })
 
   // Activation is onStartupFinished (D-8: the IDE MCP port must be up before sessions resume).
   controller.start().catch((error) => log.error(`start failed: ${error.message}`))
-  return { controller, log }
+  // `context` is exported so the in-host smoke suite can simulate a host restart (deactivate → activate)
+  // by stopping this controller and constructing a fresh one over the same storage.
+  return { controller, log, context }
 }
 
-export async function deactivate() {}
+let activeController = null
+
+/** Called by VS Code on "Restart Extension Host" / shutdown: stdin EOF lets dsh persist sessions. */
+export async function deactivate() {
+  const c = activeController
+  activeController = null
+  if (c) await c.stop()
+}

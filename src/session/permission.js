@@ -35,6 +35,11 @@ export class PermissionPolicy {
     if (existing) return existing.promise
 
     const allow = request.options.find(isAllow)
+    // `auto` mode (explicitly enabled by the user, surfaced as a banner) skips the card entirely.
+    if (allow && this.mode === PERMISSION_MODE.AUTO) {
+      this.#remember(request.sessionId, request.title)
+      return Promise.resolve({ outcome: 'selected', optionId: allow.optionId })
+    }
     // Auto-allow only when this session already learned the title; the mode decides whether
     // an *answer* is remembered (see answer()), never whether to skip asking in the first place.
     if (allow && this.allowedTitles(request.sessionId).has(request.title)) {
@@ -63,12 +68,14 @@ export class PermissionPolicy {
     p.settled = true
     this.pending.delete(key)
     const chosen = p.options.find((o) => String(o.optionId) === String(optionId))
-    if (chosen && isAllow(chosen) && (rememberKind || this.mode === PERMISSION_MODE.ALLOW_SAME_KIND)) {
-      if (!this.allowed.has(p.sessionId)) this.allowed.set(p.sessionId, new Set())
-      this.allowed.get(p.sessionId).add(p.title)
-    }
+    if (chosen && isAllow(chosen) && (rememberKind || this.mode !== PERMISSION_MODE.ASK)) this.#remember(p.sessionId, p.title)
     p.resolve(chosen ? { outcome: 'selected', optionId: chosen.optionId } : { outcome: 'cancelled' })
     return true
+  }
+
+  #remember(sessionId, title) {
+    if (!this.allowed.has(sessionId)) this.allowed.set(sessionId, new Set())
+    this.allowed.get(sessionId).add(title)
   }
 
   /** Resolve every pending request (optionally one session) as cancelled. Returns how many. */

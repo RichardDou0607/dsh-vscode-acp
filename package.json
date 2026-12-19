@@ -101,6 +101,21 @@
       {
         "command": "dshAcp.focusChat",
         "title": "DSH: Focus Chat Input"
+      },
+      {
+        "command": "dshAcp.diff.accept",
+        "title": "DSH: Accept Proposed Change",
+        "icon": "$(check)"
+      },
+      {
+        "command": "dshAcp.diff.reject",
+        "title": "DSH: Reject Proposed Change",
+        "icon": "$(x)"
+      },
+      {
+        "command": "dshAcp.reviewChanges",
+        "title": "DSH: Review Session Changes",
+        "icon": "$(diff)"
       }
     ],
     "menus": {
@@ -121,6 +136,11 @@
           "group": "navigation@3"
         },
         {
+          "command": "dshAcp.reviewChanges",
+          "when": "view == dshAcp.sessions",
+          "group": "navigation@4"
+        },
+        {
           "command": "dshAcp.stop",
           "when": "view == dshAcp.chat",
           "group": "navigation@1"
@@ -134,6 +154,18 @@
           "command": "dshAcp.reconnect",
           "when": "view == dshAcp.chat",
           "group": "navigation@3"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "dshAcp.diff.accept",
+          "when": "resourceScheme == dsh-diff",
+          "group": "navigation@1"
+        },
+        {
+          "command": "dshAcp.diff.reject",
+          "when": "resourceScheme == dsh-diff",
+          "group": "navigation@2"
         }
       ],
       "view/item/context": [
@@ -173,10 +205,11 @@
           "type": "string",
           "enum": [
             "ask",
-            "allowSameKind"
+            "allowSameKind",
+            "auto"
           ],
           "default": "ask",
-          "description": "`ask`: every sandbox escalation shows an approval card. `allowSameKind`: after allowing a tool once, the same tool title is auto-allowed for the rest of that session."
+          "markdownDescription": "`ask`: every sandbox escalation shows an approval card. `allowSameKind`: after allowing a tool once, the same tool title is auto-allowed for the rest of that session. `auto`: **everything is allowed without asking** — must be chosen explicitly and shows a persistent warning banner."
         },
         "dshAcp.ideMcpPort": {
           "type": "number",
@@ -212,7 +245,7 @@
     "test:integration": "node --test \"test/integration/**/*.test.mjs\"",
     "test:ext": "node scripts/test-extension.mjs",
     "spike": "node spike/acp-probe.mjs",
-    "spike:all": "node spike/acp-probe.mjs && node spike/acp-probe-edge.mjs && node spike/acp-probe-patch-mcp.mjs",
+    "spike:all": "node spike/acp-probe.mjs && node spike/acp-probe-edge.mjs && node spike/acp-probe-patch-mcp.mjs && node spike/acp-probe-resume-mcp.mjs",
     "contract": "node scripts/contract.mjs"
   },
   "dependencies": {

@@ -7,56 +7,14 @@
  *  - Built on `@modelcontextprotocol/server` ≥ 2.5 + `toNodeHandler`, which serve both the
  *    2026-07-28 `server/discover` handshake DSH tries first and the 2025-11-25 `initialize`.
  *
- * Tools are injected (`createIdeTools`) so this module has no `vscode` import and is testable.
+ * Tools come from `./tools.js` (injected capabilities, unit-tested there).
  */
 import { createServer } from 'node:http'
 import { McpServer, createMcpHandler } from '@modelcontextprotocol/server'
 import { toNodeHandler } from '@modelcontextprotocol/node'
-import { z } from 'zod'
-
-const SEVERITY = ['error', 'warning', 'information', 'hint']
-
-/** Format `vscode.languages.getDiagnostics()` output for the model. */
-export function formatDiagnostics(entries, { asRelativePath = (p) => p } = {}) {
-  const lines = []
-  let count = 0
-  for (const [uri, diags] of entries) {
-    if (!diags.length) continue
-    const file = asRelativePath(typeof uri === 'string' ? uri : uri?.fsPath ?? String(uri))
-    for (const d of diags) {
-      count += 1
-      const where = d.range ? `:${d.range.start.line + 1}:${d.range.start.character + 1}` : ''
-      const sev = SEVERITY[d.severity] ?? String(d.severity)
-      const src = d.source ? ` (${d.source}${d.code !== undefined ? ` ${d.code}` : ''})` : ''
-      lines.push(`${file}${where} [${sev}] ${d.message}${src}`)
-    }
-  }
-  return { count, text: count ? lines.join('\n') : 'No problems detected.' }
-}
 
 /**
- * @param {{ getDiagnostics: (uri?: any) => [uri, diagnostics[]][], asRelativePath?: (p: string) => string }} deps
- */
-export function createIdeTools({ getDiagnostics, asRelativePath } = {}) {
-  const tools = []
-  if (getDiagnostics) {
-    tools.push({
-      name: 'getDiagnostics',
-      description: 'Get VS Code diagnostics (errors/warnings) for one file or the whole workspace. Call after editing files to verify the changes compile/lint cleanly.',
-      schema: z.object({ uri: z.string().optional().describe('Optional document URI or workspace-relative path; omit for all open files.') }),
-      handler: async ({ uri }) => {
-        const target = uri && !/^[a-z][a-z0-9+.-]*:/i.test(uri) ? { fsPath: uri, scheme: 'file', path: uri, toString: () => uri } : uri || undefined
-        const entries = getDiagnostics(target)
-        const { count, text } = formatDiagnostics(entries, { asRelativePath })
-        return { content: [{ type: 'text', text }], structuredContent: { count } }
-      },
-    })
-  }
-  return tools
-}
-
-/**
- * @param {{ port: number, token: string, tools: ReturnType<typeof createIdeTools>, log: object, host?: string }} options
+ * @param {{ port: number, token: string, tools: { name: string, description: string, schema: any, handler: (args: any) => any }[], log: object, host?: string }} options
  * @returns {Promise<{ url: string, port: number, token: string, fellBack: boolean, hits: string[], close: () => Promise<void> }>}
  */
 export async function startIdeMcpServer({ port, token, tools, log, host = '127.0.0.1' }) {

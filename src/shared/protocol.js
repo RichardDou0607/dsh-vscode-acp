@@ -54,6 +54,8 @@ export const BANNER_ACTION = Object.freeze({
 export const PERMISSION_MODE = Object.freeze({
   ASK: 'ask',
   ALLOW_SAME_KIND: 'allowSameKind',
+  /** Explicit opt-in: every sandbox escalation is allowed without a card; the host shows a banner. */
+  AUTO: 'auto',
 })
 
 /** Slash commands are parsed in the webview; the host never sees the raw text. */
