@@ -101,9 +101,11 @@ export class AcpClient extends EventEmitter {
    * and re-mounts them (verified by spike/acp-probe-resume-mcp.mjs); without it the resumed
    * session loses every MCP tool ("unknown tool") — so the controller always passes the IDE server.
    */
+  /** Resumes a persisted session. Returns the session's `configOptions` (DSH sends them; ACP does not require them). */
   async resumeSession({ sessionId, cwd, mcpServers = [] }) {
     this.#assertConnected()
-    await this.#request(methods.agent.session.resume, { sessionId, cwd, mcpServers }, this.timeoutMs)
+    const result = await this.#request(methods.agent.session.resume, { sessionId, cwd, mcpServers }, this.timeoutMs)
+    return result?.configOptions ?? null
   }
 
   async closeSession({ sessionId }) {

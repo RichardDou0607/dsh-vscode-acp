@@ -273,7 +273,9 @@ export class Controller {
     for (const [tabId, tab] of this.tabs) {
       if (!tab.sessionId) continue
       try {
-        await this.acp.resumeSession({ sessionId: tab.sessionId, cwd: tab.cwd || this.workspaceCwd, mcpServers: this.#ideMcpServers() })
+        const resumedOptions = await this.acp.resumeSession({ sessionId: tab.sessionId, cwd: tab.cwd || this.workspaceCwd, mcpServers: this.#ideMcpServers() })
+        // First open of a window: the resumed session's model/effort list is what fills the pickers.
+        if (resumedOptions?.length) { this.tabs.set(tabId, setConfig(this.tabs.get(tabId) ?? tab, resumedOptions)); this.#cacheConfig(resumedOptions) }
         const wasInFlight = this.registry.tabs.get(tabId)?.inFlight
         this.registry.setInFlight(tabId, false)
         this.#rememberSession(tab.sessionId, { cwd: tab.cwd, title: tab.title })
@@ -590,8 +592,10 @@ export class Controller {
     this.tabs.set(tabId, tab)
     if (this.runtime.state === RUNTIME_STATE.READY && this.acp?.features?.session.resume) {
       try {
-        await this.acp.resumeSession({ sessionId, cwd: sessionCwd, mcpServers: this.#ideMcpServers() })
-        this.tabs.set(tabId, { ...tab, status: TAB_STATUS.IDLE, notice: this.t('tab.resumedNotice') })
+        const resumedOptions = await this.acp.resumeSession({ sessionId, cwd: sessionCwd, mcpServers: this.#ideMcpServers() })
+        const resumedTab = { ...tab, status: TAB_STATUS.IDLE, notice: this.t('tab.resumedNotice') }
+        this.tabs.set(tabId, resumedOptions?.length ? setConfig(resumedTab, resumedOptions) : resumedTab)
+        if (resumedOptions?.length) this.#cacheConfig(resumedOptions)
       } catch (error) {
         this.tabs.set(tabId, failTurn({ ...tab, inFlight: false }, userMessage(classifyError(error), this.t)))
       }

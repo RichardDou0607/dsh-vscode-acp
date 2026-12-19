@@ -14,6 +14,7 @@
 > **黑底/白底主题开关（`v0.4.3`）**：设置 `dshAcp.theme`（auto/dark/light，持久化）+ header 太阳/月亮按钮；浅色 token 打磨。
 > **编辑器标题栏按钮（`v0.4.2`）**：右上角常驻 DSH 按钮（与 Claude Code 同位置），辅助栏收起时也能打开。
 > **选择器加载修复 + 当前文件加入会话（`v0.5.0`）**：见 §5 "选择器加载修复与当前文件附件"。
+> **标题栏图标（`v0.5.1`）**、**首次打开选择器 + GLM 模型（`v0.5.2`）**：见 §5 同名记录。
 
 ---
 
@@ -319,6 +320,13 @@ dsh-vscode-acp/
 - **修复**：就绪后为所有无会话标签页补建会话；`pendingConfig`/`attachActiveFile` 在重建时保留；`setConfig` 在无会话时入队，会话建立后以"回显校验 + 二次退避重试"应用（最多 13 次 ≈30 s），未校验成功前不清除；发送首条消息前再补一次应用；最近一次模型/档位列表按运行时版本缓存（globalState），webview 先用缓存瞬时显示并标记 "cached"；建会话超 3 s 显示"正在连接运行时以加载模型列表…"。实机：点"新会话"后 878 ms 选择器就绪。
 - **当前文件加入会话（Claude Code 方式）**：宿主追踪活动编辑器（`activeFile` 含 path/line/hasSelection/selectionLines/lines/bytes，实时推送）；prompt 中的 `<ide_opened_file>` 现在内联文件内容（≤ `dshAcp.attachFileContentMaxLines`=400 行且 ≤32 KB，否则只带路径）；用户气泡记录 `attachments[{kind: file|selection, path, lines}]`；composer 显示 "📎 文件名" / "⧉ 已选 N 行" 芯片，× 可把该文件排除出本会话（`tab.attachActiveFile`），再点"加入当前文件"恢复。
 - **测试**：单测 58（pendingConfig/attachActiveFile/内容附件）、烟测 31/31（就绪前建标签页→就绪后补建会话且队列配置经校验应用；当前文件内容附件 + 气泡标记 + 按标签页退出）、reload 2/2+3/3、installed 6/6、契约 25/25。
+
+**首次打开的选择器 + GLM 模型（2026-12-19，`fix/resume-options-and-glm`，tag `v0.5.2`）**
+
+- **标题栏文字重叠（`v0.5.1`）**：原生视图标题栏里的命令没有图标，VS Code 用文字渲染在 ~390px 辅助栏里互相覆盖；给所有标题栏命令配了自绘 SVG（停止/日志/重连/新建/历史/Review），实机量到三个 22×22 图标按钮、间距 26px、零重叠。
+- **"第一次打开仍加载不出来"的真正根因**：恢复的标签页走 `session/resume`，DSH 的 resume **确实返回** `configOptions`（探针证实），但客户端 `resumeSession()` 和控制器的两条恢复路径都把返回值丢了，所以只有"新建"路径有选项。修复：客户端返回 `configOptions`，启动恢复与历史恢复两条路径都 `setConfig` 并写入缓存（对不返回选项的运行时做了保护）。reload 测试的 verify 阶段新增"resume 后、发消息前即有 model/effort 选项"断言；实机重载窗口后同样成立。
+- **GLM 找不到**：模型列表来自运行时 profile 的 LLM 提供方；`vscode` profile 派生自 `acp`，只组合了 DeepSeek。GLM 在 desktop profile 里通过 `@deepseek-ai/dsh-llm-pi-ai`（`providers.zai-coding-cn`，密钥 `ZAI_CODING_CN_API_KEY` 存于 `~/.dsh/.credentials.yaml`）注册。处理：把该块原样复制进 `~/.dsh/profiles/vscode/cordis.patch.yml`（原文件已备份为 `cordis.patch.yml.bak-dsh-vscode-acp-<时间>`）；`dsh --profile vscode` 的 `session/new` 分组新增 `zai-coding-cn`，扩展扁平化后出现 GLM-5.3 / 5.3-Flash / 5.4 / 5.3-FlashX，实机选择器可见。
+- **排查过程中的两个坑**：① 用 `printf | dsh` 测 `session/new` 会因 stdin 立即关闭而"无响应"，必须用保持 stdin 的探针；② 独立验证实例未设 `dshAcp.profile`，默认 `acp` profile 当然没有 GLM——验证环境要和用户配置一致。
 
 ### Phase 4 — 可选：补齐 ACP 没有的（评估后再定）
 

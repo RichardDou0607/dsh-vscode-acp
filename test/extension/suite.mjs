@@ -163,13 +163,15 @@ export async function run() {
           const tab = controller.tabs.get(tabId)
           if (!/resumed|Reconnected|恢复/i.test(tab.notice ?? '')) throw new Error(`expected a resumed notice, got ${JSON.stringify(tab.notice)}`)
           if (tab.items.length !== 0) throw new Error(`history should not be replayed, found ${tab.items.length} items`)
+          // First open: the pickers must work right after resume, before any message (session/resume's configOptions).
+          if ((tab.config.options ?? []).length < 2) throw new Error(`resumed tab has no model/effort options: ${JSON.stringify(tab.config.options)}`)
           const from = tab.items.length
           await controller.sendPrompt(tabId, '只回复 ok')
           await waitFor(() => controller.tabs.get(tabId).inFlight === false, { label: `turn in ${id.slice(0, 8)}`, timeoutMs: 120_000 })
           const after = controller.tabs.get(tabId)
           const reply = after.items.slice(from).filter((i) => i.kind === 'assistant').at(-1)?.text ?? ''
           if (after.status !== TAB_STATUS.IDLE || !/ok/i.test(reply)) throw new Error(`resumed session did not continue: ${after.status} ${after.error} ${reply.slice(0, 80)}`)
-          results.push({ sessionId: id.slice(0, 8), notice: tab.notice.slice(0, 40), reply: reply.slice(0, 40) })
+          results.push({ sessionId: id.slice(0, 8), notice: tab.notice.slice(0, 40), model: tab.config.model, effort: tab.config.effort, reply: reply.slice(0, 40) })
         }
         return results
       })

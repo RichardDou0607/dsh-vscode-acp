@@ -101,6 +101,7 @@ cards in the chat. Enable it (additive, reversible) with two commands — see
 | --- | --- | --- |
 | `dshAcp.command` | `""` | Explicit `dsh` path (empty = auto-resolve) |
 | `dshAcp.profile` | `acp` | Profile to launch; derive a dedicated profile later to get plugins inside VS Code |
+| — (DSH profile) | — | The model list comes from the profile's LLM providers. The `vscode` profile used on this machine composes DeepSeek **and** the GLM provider (`@deepseek-ai/dsh-llm-pi-ai`, `zai-coding-cn`: GLM-5.3 / 5.3-Flash / 5.4 / 5.3-FlashX) via `~/.dsh/profiles/vscode/cordis.patch.yml`; add other providers the same way (copy the block from the desktop profile's patch). |
 | `dshAcp.pinVersion` | `0.3.0-rc.4` | npx fallback version + "verified against" banner |
 | `dshAcp.permissionMode` | `ask` | `ask`: every sandbox escalation shows a card; `allowSameKind`: once you allow a tool, that tool title is auto-allowed for the session; `auto`: **nothing is asked** — explicit opt-in with a persistent warning banner |
 | `dshAcp.ideMcpPort` | `47321` | Preferred loopback port for the IDE MCP server (random fallback when busy — e.g. a second VS Code instance) |
