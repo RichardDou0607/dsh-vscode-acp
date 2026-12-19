@@ -28,6 +28,7 @@ import { DiffReviewManager } from './ide-mcp/diff-review.js'
 import { WebviewBridge } from './webview/bridge.js'
 import { createPatchCoalescer } from './webview/coalesce.js'
 import { attachBridgeServer } from './bridge/server.js'
+import { createT, resolveLocale } from './i18n.js'
 import { FROM_WEBVIEW, FROM_HOST, RUNTIME_STATE, TAB_STATUS, BANNER_ACTION, PERMISSION_MODE, BRIDGE } from './shared/protocol.js'
 import { childEnv } from './runtime/env.js'
 
@@ -37,7 +38,6 @@ const TOKEN_KEY = 'dshAcp.ideMcpToken'
 const ACCEPTED_KEY = 'dshAcp.acceptedChanges'
 const DOCS_URL = 'https://github.com/deepseek-ai/deepseek-harness'
 const execFileAsync = promisify(execFile)
-const AUTO_BANNER = 'Auto-approve is ON: every sandbox escalation is allowed without asking (dshAcp.permissionMode = auto).'
 
 export class Controller {
   constructor({ log, secrets, workspaceState, globalState, command = process.execPath }) {
@@ -45,6 +45,9 @@ export class Controller {
     this.secrets = secrets
     this.workspaceState = workspaceState
     this.globalState = globalState
+    /** UI language: `dshAcp.uiLanguage` (auto → VS Code's display language); log lines stay English. */
+    this.locale = resolveLocale(vscode.workspace.getConfiguration('dshAcp').get('uiLanguage'), vscode.env.language)
+    this.t = createT(this.locale)
     this.events = new EventEmitter()
     this.registry = new SessionRegistry()
     this.tabs = new Map()
@@ -73,11 +76,15 @@ export class Controller {
     this.settings = () => this.#readSettings()
     this.configSub = vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('dshAcp.traceProtocol')) this.log.setTracing(this.settings().traceProtocol)
+      if (e.affectsConfiguration('dshAcp.uiLanguage')) {
+        const next = resolveLocale(vscode.workspace.getConfiguration('dshAcp').get('uiLanguage'), vscode.env.language)
+        if (next !== this.locale) { this.locale = next; this.t = createT(next); this.#broadcastSnapshot() }
+      }
       if (!e.affectsConfiguration('dshAcp.permissionMode')) return
       const mode = this.settings().permissionMode
       this.policy.setMode(mode)
-      if (mode === PERMISSION_MODE.AUTO) this.#setRuntime({ banner: { kind: 'warn', text: AUTO_BANNER } })
-      else if (this.runtime.banner?.text === AUTO_BANNER) this.#setRuntime({ banner: null })
+      if (mode === PERMISSION_MODE.AUTO) this.#setRuntime({ banner: { kind: 'warn', text: this.t('runtime.autoApprove') } })
+      else if (this.runtime.banner?.text === this.t('runtime.autoApprove')) this.#setRuntime({ banner: null })
       this.#broadcastSnapshot()
     })
   }
@@ -93,6 +100,7 @@ export class Controller {
       permissionMode: c.get('permissionMode') ?? PERMISSION_MODE.ASK,
       ideMcpPort: c.get('ideMcpPort') ?? 47_321,
       traceProtocol: c.get('traceProtocol') ?? false,
+      uiLanguage: c.get('uiLanguage') ?? 'auto',
       attachOpenFile: c.get('attachOpenFile') ?? true,
       attachSelection: c.get('attachSelection') ?? true,
     }
@@ -128,7 +136,7 @@ export class Controller {
     if (!this.resolved.command) {
       const tried = this.resolved.attempts.map((a) => `${a.source}: ${a.reason}`).join(' · ')
       this.log.error(`no dsh runtime found (${tried})`)
-      this.#setRuntime({ state: RUNTIME_STATE.FAILED, version: null, source: null, banner: { kind: 'error', text: 'DSH runtime not found. Install the `dsh` command from the desktop app (menu → 管理 dsh 命令) or set `dshAcp.command`.', actions: [{ id: BANNER_ACTION.INSTALL, label: 'How to install' }, { id: BANNER_ACTION.NPX, label: 'Retry with npx' }] } })
+      this.#setRuntime({ state: RUNTIME_STATE.FAILED, version: null, source: null, banner: { kind: 'error', text: this.t('runtime.notFound'), actions: [{ id: BANNER_ACTION.INSTALL, label: this.t('banner.install') }, { id: BANNER_ACTION.NPX, label: this.t('banner.npx') }] } })
       this.#broadcastSnapshot()
       return
     }
@@ -181,12 +189,12 @@ export class Controller {
       this.policy.cancelAll()
       // Every bound tab is unusable until the runtime is back and the session is resumed.
       for (const [id, tab] of this.tabs) if (tab.sessionId) this.tabs.set(id, setDisconnected(tab))
-      this.#setRuntime({ state: RUNTIME_STATE.RECONNECTING, banner: { kind: 'warn', text: info.error ? `Runtime failed to start: ${info.error}. Retrying…` : `Runtime exited (code ${info.code ?? 'null'}${info.signal ? `, ${info.signal}` : ''}). Reconnecting…`, actions: [{ id: BANNER_ACTION.LOGS, label: 'Show logs' }] } })
+      this.#setRuntime({ state: RUNTIME_STATE.RECONNECTING, banner: { kind: 'warn', text: info.error ? this.t('runtime.startFailed', { error: info.error }) : this.t('runtime.exited', { code: info.code ?? 'null', signal: info.signal ? `, ${info.signal}` : '' }), actions: [{ id: BANNER_ACTION.LOGS, label: this.t('banner.logs') }] } })
       this.#broadcastSnapshot()
     })
     this.pm.on('reconnect-scheduled', ({ attempt }) => { this.#setRuntime({ attempt }); this.#broadcastRuntime() })
     this.pm.on('stopped', () => { this.#setRuntime({ state: RUNTIME_STATE.STOPPED }); this.#broadcastRuntime() })
-    this.pm.on('pollution-warning', ({ count }) => { this.#setRuntime({ banner: { kind: 'warn', text: `Runtime output is polluted (${count}+ non-JSON lines on stdout were dropped). Tools or plugins may be misbehaving.`, actions: [{ id: BANNER_ACTION.LOGS, label: 'Show logs' }] } }); this.#broadcastRuntime() })
+    this.pm.on('pollution-warning', ({ count }) => { this.#setRuntime({ banner: { kind: 'warn', text: this.t('runtime.polluted', { count }), actions: [{ id: BANNER_ACTION.LOGS, label: this.t('banner.logs') }] } }); this.#broadcastRuntime() })
 
     this.pm.start()
     // Resolve on success OR on an initialization failure so callers never hang on a broken runtime.
@@ -198,14 +206,14 @@ export class Controller {
       const features = await this.acp.initialize()
       const settings = this.settings()
       const banner = []
-      if (settings.permissionMode === PERMISSION_MODE.AUTO) banner.unshift(AUTO_BANNER)
+      if (settings.permissionMode === PERMISSION_MODE.AUTO) banner.unshift(this.t('runtime.autoApprove'))
       const pinned = parseVersion(settings.pinVersion)
-      if (this.resolved?.version && pinned && compareVersions(parseVersion(this.resolved.version), pinned) < 0) banner.push(`Running dsh ${this.resolved.version}; ${settings.pinVersion} is the version this build was verified against.`)
-      if (this.mcp?.fellBack) banner.push(`IDE tools port ${settings.ideMcpPort} was busy; using ${this.mcp.port}. Sessions restored from an earlier window may have lost IDE tools.`)
+      if (this.resolved?.version && pinned && compareVersions(parseVersion(this.resolved.version), pinned) < 0) banner.push(this.t('runtime.pinNotice', { version: this.resolved.version, pin: settings.pinVersion }))
+      if (this.mcp?.fellBack) banner.push(this.t('runtime.mcpPortFallback', { port: settings.ideMcpPort, actual: this.mcp.port }))
       for (const w of features.warnings) banner.push(w)
       // Not READY yet: every restored session must be resumed first, otherwise a prompt sent on
       // READY would race `session/resume` and get "unknown session" from the runtime.
-      this.#setRuntime({ version: this.resolved.version, source: this.resolved.source, banner: banner.length ? { kind: 'warn', text: banner.join(' '), actions: [{ id: BANNER_ACTION.LOGS, label: 'Show logs' }] } : null })
+      this.#setRuntime({ version: this.resolved.version, source: this.resolved.source, banner: banner.length ? { kind: 'warn', text: banner.join(' '), actions: [{ id: BANNER_ACTION.LOGS, label: this.t('banner.logs') }] } : null })
       if (features.prompt.image === false) this.log.info('runtime reports no image support in this profile (paste-image is text-only)')
       await this.#resumeRestoredTabs(features)
       if (!features.session.resume) this.#markUnresumableTabs()
@@ -215,7 +223,7 @@ export class Controller {
     } catch (error) {
       const e = classifyError(error)
       this.log.error(`initialize failed: ${e.kind} ${e.message}`)
-      this.#setRuntime({ state: RUNTIME_STATE.FAILED, banner: { kind: 'error', text: `Could not initialize the DSH runtime: ${userMessage(e)}`, actions: [{ id: BANNER_ACTION.RECONNECT, label: 'Reconnect' }, { id: BANNER_ACTION.LOGS, label: 'Show logs' }] } })
+      this.#setRuntime({ state: RUNTIME_STATE.FAILED, banner: { kind: 'error', text: this.t('runtime.initFailed', { message: userMessage(e, this.t) }), actions: [{ id: BANNER_ACTION.RECONNECT, label: this.t('banner.reconnect') }, { id: BANNER_ACTION.LOGS, label: this.t('banner.logs') }] } })
       this.#broadcastSnapshot()
       this.acp.emit('init-failed', e)
     }
@@ -225,7 +233,7 @@ export class Controller {
   #markUnresumableTabs() {
     for (const [id, tab] of this.tabs) {
       if (tab.sessionId && tab.status === TAB_STATUS.DISCONNECTED) {
-        this.tabs.set(id, { ...tab, status: TAB_STATUS.ERROR, error: 'This runtime cannot resume sessions (session/resume is unsupported). Start a new session to continue here; the transcript stays in ~/.dsh.' })
+        this.tabs.set(id, { ...tab, status: TAB_STATUS.ERROR, error: this.t('tab.cannotResume') })
         this.registry.setInFlight(id, false)
       }
     }
@@ -242,14 +250,14 @@ export class Controller {
         const wasInFlight = this.registry.tabs.get(tabId)?.inFlight
         this.registry.setInFlight(tabId, false)
         const notice = wasInFlight
-          ? 'Reconnected. The previous step was interrupted — send a message to continue.'
-          : (tab.items.length ? 'Reconnected.' : 'Session resumed. Earlier messages are not replayed by ACP; they remain in the desktop app\'s transcript.')
+          ? this.t('tab.interrupted')
+          : (tab.items.length ? this.t('tab.reconnected') : this.t('tab.resumedNotice'))
         // Keep whatever history this tab already shows; only the status and notice change.
         this.tabs.set(tabId, { ...tab, status: TAB_STATUS.IDLE, inFlight: false, error: null, notice })
       } catch (error) {
         const e = classifyError(error)
         this.log.warn(`resume ${tab.sessionId?.slice(0, 8)} failed: ${e.kind} ${e.message}`)
-        this.tabs.set(tabId, failTurn({ ...tab, inFlight: false }, userMessage(e)))
+        this.tabs.set(tabId, failTurn({ ...tab, inFlight: false }, userMessage(e, this.t)))
         this.registry.setInFlight(tabId, false)
       }
     }
@@ -325,7 +333,7 @@ export class Controller {
     if (!tab || !question) return false
     const clean = (Array.isArray(answers) ? answers : []).map((a) => ({ id: String(a?.id ?? ''), selected: Array.isArray(a?.selected) ? a.selected.map(String) : [], ...(a?.custom ? { custom: String(a.custom) } : {}) }))
     const sent = this.bridge?.answer(requestId, clean) ?? 0
-    if (!sent) this.#toast('warn', 'The runtime is not connected to the extension bridge; the answer was not delivered.')
+    if (!sent) this.#toast('warn', this.t('toast.answerNotDelivered'))
     this.tabs.set(tabId, resolveQuestion(tab, requestId, clean))
     this.#broadcastTab(tabId)
     return sent > 0
@@ -391,23 +399,23 @@ export class Controller {
   /** "Review Session Changes": read-only diff of everything accepted through openDiff (Phase 2 task 4). */
   async reviewChanges() {
     const paths = [...this.accepted]
-    if (!paths.length) { vscode.window.showInformationMessage('DSH: no accepted changes in this workspace yet.'); return }
+    if (!paths.length) { vscode.window.showInformationMessage(this.t('review.empty')); return }
     const sections = []
     for (const root of (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath)) {
       const inside = paths.filter((p) => p === root || p.startsWith(root + sep))
       if (!inside.length) continue
       const repoRoot = await this.#gitTopLevel(root)
-      if (!repoRoot) { sections.push(`# ${root} (not a git repository)\nAccepted files:\n${inside.map((p) => '- ' + relative(root, p)).join('\n')}\n`); continue }
+      if (!repoRoot) { sections.push(`# ${this.t('review.notRepo', { root })}\n${this.t('review.acceptedFiles')}\n${inside.map((p) => '- ' + relative(root, p)).join('\n')}\n`); continue }
       const rel = inside.map((p) => relative(repoRoot, p))
       const run = (args) => execFileAsync('git', ['--no-pager', ...args, '--', ...rel], { cwd: repoRoot, maxBuffer: 32 * 1024 * 1024, timeout: 20_000 })
         .then((r) => r.stdout, (error) => { this.log.debug(`git ${args[0]} failed: ${error.message}`); return '' })
       const [status, diff, untracked] = await Promise.all([run(['status', '--porcelain']), run(['diff', '--no-color', 'HEAD']), run(['ls-files', '--others', '--exclude-standard'])])
       const label = relative(root, repoRoot)
-      const body = [status ? `Working tree status:\n${status}` : '', diff ? `Diff against HEAD:\n${diff}` : '', untracked ? `New (untracked) files:\n${untracked}` : '']
-        .filter(Boolean).join('\n\n') || 'No git differences reported for these files (unchanged, git-ignored, or outside the index).'
-      sections.push([`# ${label.startsWith('..') ? repoRoot : (label || root)}`, `Accepted files:\n${rel.map((p) => '- ' + p).join('\n')}`, body].join('\n\n') + '\n')
+      const body = [status ? `${this.t('review.status')}\n${status}` : '', diff ? `${this.t('review.diff')}\n${diff}` : '', untracked ? `${this.t('review.untracked')}\n${untracked}` : '']
+        .filter(Boolean).join('\n\n') || this.t('review.noDiff')
+      sections.push([`# ${label.startsWith('..') ? repoRoot : (label || root)}`, `${this.t('review.acceptedFiles')}\n${rel.map((p) => '- ' + p).join('\n')}`, body].join('\n\n') + '\n')
     }
-    const doc = await vscode.workspace.openTextDocument({ language: 'diff', content: `# DSH session changes — accepted through openDiff (${paths.length} file(s))\n${paths.map((p) => '#   ' + p).join('\n')}\n\n${sections.join('\n')}` })
+    const doc = await vscode.workspace.openTextDocument({ language: 'diff', content: `${this.t('review.docTitle', { count: paths.length })}\n${paths.map((p) => '#   ' + p).join('\n')}\n\n${sections.join('\n')}` })
     await vscode.window.showTextDocument(doc, { preview: true })
     return doc
   }
@@ -431,8 +439,8 @@ export class Controller {
 
   newSession() {
     const tabId = randomUUID()
-    this.registry.open({ tabId, cwd: this.workspaceCwd })
-    this.tabs.set(tabId, createTab({ tabId, cwd: this.workspaceCwd }))
+    this.registry.open({ tabId, cwd: this.workspaceCwd, title: this.t('tab.newSession') })
+    this.tabs.set(tabId, createTab({ tabId, cwd: this.workspaceCwd, title: this.t('tab.newSession') }))
     this.#persist(); this.#broadcastSnapshot()
     this.events.emit('didChangeTabs')
     return tabId
@@ -443,16 +451,17 @@ export class Controller {
     const existing = this.registry.bySession(sessionId)
     if (existing) { this.registry.setActive(existing.tabId); this.#broadcastSnapshot(); return existing.tabId }
     const tabId = randomUUID()
-    this.registry.open({ tabId, cwd: cwd || this.workspaceCwd, title: title || this.titles.get(sessionId) || 'Resumed session' })
+    const resumedTitle = title || this.titles.get(sessionId) || this.t('tab.resumed')
+    this.registry.open({ tabId, cwd: cwd || this.workspaceCwd, title: resumedTitle })
     this.registry.bind(tabId, sessionId)
-    const tab = { ...createTab({ tabId, cwd: cwd || this.workspaceCwd, title: title || this.titles.get(sessionId) || 'Resumed session' }), sessionId, notice: 'Resuming…' }
+    const tab = { ...createTab({ tabId, cwd: cwd || this.workspaceCwd, title: resumedTitle }), sessionId, notice: this.t('tab.resuming') }
     this.tabs.set(tabId, tab)
     if (this.runtime.state === RUNTIME_STATE.READY && this.acp?.features?.session.resume) {
       try {
         await this.acp.resumeSession({ sessionId, cwd: tab.cwd, mcpServers: this.#ideMcpServers() })
-        this.tabs.set(tabId, { ...tab, status: TAB_STATUS.IDLE, notice: 'Session resumed. Earlier messages are not replayed by ACP; they remain in the desktop app\'s transcript.' })
+        this.tabs.set(tabId, { ...tab, status: TAB_STATUS.IDLE, notice: this.t('tab.resumedNotice') })
       } catch (error) {
-        this.tabs.set(tabId, failTurn({ ...tab, inFlight: false }, userMessage(classifyError(error))))
+        this.tabs.set(tabId, failTurn({ ...tab, inFlight: false }, userMessage(classifyError(error), this.t)))
       }
     }
     this.#persist(); this.#broadcastSnapshot(); this.#refreshSessions()
@@ -494,8 +503,8 @@ export class Controller {
   async sendPrompt(tabId, text) {
     const tab = this.#tab(tabId)
     if (!tab) return
-    if (this.runtime.state !== RUNTIME_STATE.READY || !this.acp?.connected) { this.#toast('warn', 'The DSH runtime is not connected yet.'); return }
-    if (tab.inFlight) { this.#toast('warn', 'A turn is already running in this session.'); return }
+    if (this.runtime.state !== RUNTIME_STATE.READY || !this.acp?.connected) { this.#toast('warn', this.t('toast.runtimeNotConnected')); return }
+    if (tab.inFlight) { this.#toast('warn', this.t('toast.turnRunning')); return }
     try {
       let current = tab
       if (!current.sessionId) {
@@ -519,7 +528,7 @@ export class Controller {
       this.log.error(`prompt failed: ${e.kind} ${e.message}`)
       const after = this.tabs.get(tabId)
       if (after) {
-        this.tabs.set(tabId, e.kind === ERROR_KIND.DISCONNECTED ? setDisconnected(after) : failTurn(after, userMessage(e)))
+        this.tabs.set(tabId, e.kind === ERROR_KIND.DISCONNECTED ? setDisconnected(after) : failTurn(after, userMessage(e, this.t)))
         this.registry.setInFlight(tabId, false)
         this.#persist(); this.#broadcastTab(tabId)
       }
@@ -569,7 +578,7 @@ export class Controller {
       if (options) this.tabs.set(tabId, setConfig(tab, options))
       else this.tabs.set(tabId, { ...tab, config: { ...tab.config, [configId === 'model' ? 'model' : 'effort']: String(value) } })
       this.#broadcastTab(tabId)
-    } catch (error) { this.#toast('error', userMessage(classifyError(error))) }
+    } catch (error) { this.#toast('error', userMessage(classifyError(error), this.t)) }
   }
 
   // ───────────────────────── sessions list ─────────────────────────
@@ -620,13 +629,13 @@ export class Controller {
     if (id === BANNER_ACTION.LOGS) this.showLogs()
     else if (id === BANNER_ACTION.RECONNECT) this.reconnect()
     else if (id === BANNER_ACTION.INSTALL) {
-      const pick = await vscode.window.showInformationMessage('Install the `dsh` command from the DeepSeek Harness desktop app: menu → 管理 dsh 命令 (or symlink its bundled CLI into /usr/local/bin).', 'Copy symlink command', 'Open docs')
-      if (pick === 'Open docs') vscode.env.openExternal(vscode.Uri.parse(DOCS_URL))
-      if (pick === 'Copy symlink command') { vscode.env.clipboard.writeText('sudo ln -s "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" /usr/local/bin/dsh'); this.#toast('info', 'Copied. Run it in a terminal, then reconnect.') }
+      const pick = await vscode.window.showInformationMessage(this.t('install.info'), this.t('install.copy'), this.t('install.docs'))
+      if (pick === this.t('install.docs')) vscode.env.openExternal(vscode.Uri.parse(DOCS_URL))
+      if (pick === this.t('install.copy')) { vscode.env.clipboard.writeText('sudo ln -s "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" /usr/local/bin/dsh'); this.#toast('info', this.t('toast.copied')) }
     } else if (id === BANNER_ACTION.NPX) {
       const settings = this.settings()
       await vscode.workspace.getConfiguration('dshAcp').update('command', `npx --yes @deepseek-ai/dsh@${settings.pinVersion}`, vscode.ConfigurationTarget.Global)
-      this.#toast('info', `Set dshAcp.command to use npx @deepseek-ai/dsh@${settings.pinVersion}. Reconnecting…`)
+      this.#toast('info', this.t('toast.npxSet', { version: settings.pinVersion }))
       this.reconnect()
     }
   }
@@ -637,7 +646,7 @@ export class Controller {
       const doc = await vscode.workspace.openTextDocument(abs)
       const sel = line ? new vscode.Range(Math.max(0, line - 1), 0, Math.max(0, line - 1), 0) : undefined
       await vscode.window.showTextDocument(doc, { preview: true, selection: sel })
-    } catch (error) { this.#toast('warn', `Could not open ${path}: ${error.message}`) }
+    } catch (error) { this.#toast('warn', this.t('toast.openFileFailed', { path, message: error.message })) }
   }
 
   showLogs() { this.log.show?.() }
@@ -649,7 +658,7 @@ export class Controller {
   // ───────────────────────── broadcasting ─────────────────────────
 
   #snapshot() {
-    return { type: FROM_HOST.SNAPSHOT, runtime: this.runtime, tabs: [...this.tabs.values()], activeTabId: this.registry.activeTabId, sessions: this.sessions ?? [], settings: { permissionMode: this.policy.mode, attachOpenFile: this.settings().attachOpenFile, attachSelection: this.settings().attachSelection } }
+    return { type: FROM_HOST.SNAPSHOT, runtime: this.runtime, tabs: [...this.tabs.values()], activeTabId: this.registry.activeTabId, sessions: this.sessions ?? [], settings: { locale: this.locale, permissionMode: this.policy.mode, attachOpenFile: this.settings().attachOpenFile, attachSelection: this.settings().attachSelection } }
   }
 
   #broadcast(msg) { for (const b of this.bridges) b.post(msg).catch((e) => this.log.debug(`postMessage failed: ${e.message}`)) }

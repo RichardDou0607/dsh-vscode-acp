@@ -1,7 +1,7 @@
 {
   "name": "dsh-vscode-acp",
   "displayName": "DSH for VS Code (ACP)",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Native VS Code chat extension that drives DeepSeek Harness through the official ACP profile (dsh --profile acp).",
@@ -221,6 +221,16 @@
           "default": false,
           "description": "Write every ACP message (redacted) to the DSH output channel."
         },
+        "dshAcp.uiLanguage": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "en",
+            "zh-CN"
+          ],
+          "default": "auto",
+          "description": "UI language for the chat, banners, tree and quick picks. `auto` follows VS Code's display language (Chinese for zh*, English otherwise)."
+        },
         "dshAcp.attachOpenFile": {
           "type": "boolean",
           "default": true,
@@ -247,7 +257,9 @@
     "spike": "node spike/acp-probe.mjs",
     "spike:all": "node spike/acp-probe.mjs && node spike/acp-probe-edge.mjs && node spike/acp-probe-patch-mcp.mjs && node spike/acp-probe-resume-mcp.mjs",
     "contract": "node scripts/contract.mjs",
-    "contract:matrix": "node scripts/contract-matrix.mjs"
+    "contract:matrix": "node scripts/contract-matrix.mjs",
+    "test:reload": "node scripts/test-extension.mjs --reload",
+    "test:installed": "node scripts/test-extension.mjs --installed"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^2.15.0",

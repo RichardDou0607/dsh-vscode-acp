@@ -6,16 +6,18 @@
 import * as vscode from 'vscode'
 import { createLogger } from './log.js'
 import { Controller } from './controller.js'
+import { createT, resolveLocale } from './i18n.js'
 
 class SessionsTree {
-  constructor(controller) {
+  constructor(controller, t) {
     this.controller = controller
+    this.t = t
     this._onDidChange = new vscode.EventEmitter()
     this.onDidChangeTreeData = this._onDidChange.event
   }
   refresh() { this._onDidChange.fire(undefined) }
   getChildren() {
-    const open = this.controller.registry.list().map((t) => ({ id: t.sessionId ?? t.tabId, label: t.title, description: 'open', tabId: t.tabId, sessionId: t.sessionId, cwd: t.cwd }))
+    const open = this.controller.registry.list().map((t) => ({ id: t.sessionId ?? t.tabId, label: t.title, description: this.t('tree.open'), tabId: t.tabId, sessionId: t.sessionId, cwd: t.cwd }))
     const closed = (this.controller.sessions ?? []).filter((s) => !s.open).map((s) => ({ id: s.sessionId, label: s.title, description: undefined, sessionId: s.sessionId, cwd: s.cwd }))
     return [...open, ...closed]
   }
@@ -26,7 +28,7 @@ class SessionsTree {
     t.tooltip = item.sessionId ? `${item.label}\n${item.sessionId}` : item.label
     t.contextValue = item.tabId ? 'dshSession' : 'dshResumable'
     t.iconPath = new vscode.ThemeIcon(item.tabId ? 'comment-discussion' : 'history')
-    t.command = { command: 'dshAcp.openSession', title: 'Open', arguments: [item] }
+    t.command = { command: 'dshAcp.openSession', title: this.t('tree.openTitle'), arguments: [item] }
     return t
   }
 }
@@ -52,7 +54,8 @@ export async function activate(context) {
   const log = createLogger({ sink: (line) => channel.appendLine(line), trace: config.get('traceProtocol', false) })
   log.show = () => channel.show(true)
   const controller = new Controller({ log, secrets: context.secrets, workspaceState: context.workspaceState, globalState: context.globalState })
-  const tree = new SessionsTree(controller)
+  const t = createT(resolveLocale(vscode.workspace.getConfiguration('dshAcp').get('uiLanguage'), vscode.env.language))
+  const tree = new SessionsTree(controller, t)
   const chatView = new ChatViewProvider(controller, context.extensionUri)
   const editorTabs = new Map()
 
@@ -72,7 +75,7 @@ export async function activate(context) {
   })
   const diffCommand = async (id, action) => {
     const done = await controller.diffReview[action]()
-    if (!done) vscode.window.setStatusBarMessage('DSH: no pending proposal in the active editor.', 2_500)
+    if (!done) vscode.window.setStatusBarMessage(t('diff.noPending'), 2_500)
   }
 
   context.subscriptions.push(
@@ -92,8 +95,8 @@ export async function activate(context) {
     command('dshAcp.resumeSession', async () => {
       const closed = (controller.sessions ?? []).filter((s) => !s.open)
       const items = closed.map((s) => ({ label: s.title, description: s.cwd, sessionId: s.sessionId }))
-      if (!items.length) { vscode.window.showInformationMessage('DSH: no closed sessions to resume for this workspace.'); return }
-      const pick = await vscode.window.showQuickPick(items, { title: 'Resume a DSH session', matchOnDescription: true })
+      if (!items.length) { vscode.window.showInformationMessage(t('tree.noneToResume')); return }
+      const pick = await vscode.window.showQuickPick(items, { title: t('tree.resumeTitle'), matchOnDescription: true })
       if (pick) { await controller.resumeSession(pick.sessionId, { cwd: pick.description }); await focusChat() }
     }),
     command('dshAcp.closeSession', async (item) => { const id = item?.tabId ?? controller.registry.activeTabId; if (id) await controller.closeSession(id) }),

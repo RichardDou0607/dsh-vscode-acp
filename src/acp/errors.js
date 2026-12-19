@@ -36,18 +36,22 @@ export class AcpError extends Error {
   }
 }
 
-/** Human message for the UI (English; the controller localizes where needed). */
-export function userMessage(error) {
+/**
+ * Human message for the UI. Without `t` it returns English; the controller passes its i18n
+ * translator (`errors.<kind>` keys in src/i18n.js) so the same classification renders localized.
+ */
+export function userMessage(error, t = null) {
+  const key = `errors.${error.kind}`
   switch (error.kind) {
-    case ERROR_KIND.SINGLE_WRITER: return 'This session is open in the desktop app or another window. Close it there, then resume it here.'
-    case ERROR_KIND.DISCONNECTED: return 'Runtime disconnected. Reconnecting…'
-    case ERROR_KIND.TIMEOUT: return 'The runtime did not answer in time.'
-    case ERROR_KIND.METHOD_NOT_FOUND: return `The runtime does not support this operation (${error.details ?? 'unknown method'}).`
-    case ERROR_KIND.NOT_FOUND: return 'That session no longer exists on the runtime.'
-    case ERROR_KIND.AUTH: return 'The runtime requires authentication.'
-    case ERROR_KIND.PROTOCOL: return `Protocol mismatch: ${error.message}`
-    case ERROR_KIND.CANCELLED: return 'Cancelled.'
-    default: return error.details ? `${error.message} — ${error.details}` : error.message
+    case ERROR_KIND.SINGLE_WRITER: return t ? t(key) : 'This session is open in the desktop app or another window. Close it there, then resume it here.'
+    case ERROR_KIND.DISCONNECTED: return t ? t(key) : 'Runtime disconnected. Reconnecting…'
+    case ERROR_KIND.TIMEOUT: return t ? t(key) : 'The runtime did not answer in time.'
+    case ERROR_KIND.METHOD_NOT_FOUND: return t ? t(key, { details: error.details ?? 'unknown method' }) : `The runtime does not support this operation (${error.details ?? 'unknown method'}).`
+    case ERROR_KIND.NOT_FOUND: return t ? t(key) : 'That session no longer exists on the runtime.'
+    case ERROR_KIND.AUTH: return t ? t(key) : 'The runtime requires authentication.'
+    case ERROR_KIND.PROTOCOL: return t ? t(key, { message: error.message }) : `Protocol mismatch: ${error.message}`
+    case ERROR_KIND.CANCELLED: return t ? t(key) : 'Cancelled.'
+    default: return error.details ? (t ? t('errors.generic', { message: error.message, details: error.details }) : `${error.message} — ${error.details}`) : error.message
   }
 }
 

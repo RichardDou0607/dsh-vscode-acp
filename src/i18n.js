@@ -1,0 +1,160 @@
+/**
+ * Host-side UI strings (en / zh-CN). The locale comes from `vscode.env.language`; anything not
+ * starting with `zh` falls back to English. Keys are identical across locales (unit-tested);
+ * a missing key in a locale renders the English text, never the key.
+ */
+export const DEFAULT_LOCALE = 'en'
+
+export const MESSAGES = {
+  en: {
+    'runtime.notFound': 'DSH runtime not found. Install the `dsh` command from the desktop app (menu → 管理 dsh 命令) or set `dshAcp.command`.',
+    'runtime.startFailed': 'Runtime failed to start: {error}. Retrying…',
+    'runtime.exited': 'Runtime exited (code {code}{signal}). Reconnecting…',
+    'runtime.polluted': 'Runtime output is polluted ({count}+ non-JSON lines on stdout were dropped). Tools or plugins may be misbehaving.',
+    'runtime.pinNotice': 'Running dsh {version}; {pin} is the version this build was verified against.',
+    'runtime.mcpPortFallback': 'IDE tools port {port} was busy; using {actual}. Sessions restored from an earlier window may have lost IDE tools.',
+    'runtime.autoApprove': 'Auto-approve is ON: every sandbox escalation is allowed without asking (dshAcp.permissionMode = auto).',
+    'runtime.initFailed': 'Could not initialize the DSH runtime: {message}',
+
+    'banner.install': 'How to install',
+    'banner.npx': 'Retry with npx',
+    'banner.reconnect': 'Reconnect',
+    'banner.logs': 'Show logs',
+
+    'tab.newSession': 'New session',
+    'tab.resumed': 'Resumed session',
+    'tab.resuming': 'Resuming…',
+    'tab.cannotResume': 'This runtime cannot resume sessions (session/resume is unsupported). Start a new session to continue here; the transcript stays in ~/.dsh.',
+    'tab.resumedNotice': "Session resumed. Earlier messages are not replayed by ACP; they remain in the desktop app's transcript.",
+    'tab.reconnected': 'Reconnected.',
+    'tab.interrupted': 'Reconnected. The previous step was interrupted — send a message to continue.',
+
+    'errors.single-writer': 'This session is open in the desktop app or another window. Close it there, then resume it here.',
+    'errors.disconnected': 'Runtime disconnected. Reconnecting…',
+    'errors.timeout': 'The runtime did not answer in time.',
+    'errors.method-not-found': 'The runtime does not support this operation ({details}).',
+    'errors.not-found': 'That session no longer exists on the runtime.',
+    'errors.auth': 'The runtime requires authentication.',
+    'errors.protocol': 'Protocol mismatch: {message}',
+    'errors.cancelled': 'Cancelled.',
+    'errors.generic': '{message} — {details}',
+
+    'toast.runtimeNotConnected': 'The DSH runtime is not connected yet.',
+    'toast.turnRunning': 'A turn is already running in this session.',
+    'toast.answerNotDelivered': 'The runtime is not connected to the extension bridge; the answer was not delivered.',
+    'toast.openFileFailed': 'Could not open {path}: {message}',
+    'toast.npxSet': 'Set dshAcp.command to use npx @deepseek-ai/dsh@{version}. Reconnecting…',
+    'toast.copied': 'Copied. Run it in a terminal, then reconnect.',
+
+    'review.empty': 'DSH: no accepted changes in this workspace yet.',
+    'review.docTitle': '# DSH session changes — accepted through openDiff ({count} file(s))',
+    'review.notRepo': '{root} (not a git repository)',
+    'review.acceptedFiles': 'Accepted files:',
+    'review.status': 'Working tree status:',
+    'review.diff': 'Diff against HEAD:',
+    'review.untracked': 'New (untracked) files:',
+    'review.noDiff': 'No git differences reported for these files (unchanged, git-ignored, or outside the index).',
+
+    'install.info': 'Install the `dsh` command from the DeepSeek Harness desktop app: menu → 管理 dsh 命令 (or symlink its bundled CLI into /usr/local/bin).',
+    'install.copy': 'Copy symlink command',
+    'install.docs': 'Open docs',
+
+    'tree.open': 'open',
+    'tree.openTitle': 'Open',
+    'tree.resumeTitle': 'Resume a DSH session',
+    'tree.noneToResume': 'DSH: no closed sessions to resume for this workspace.',
+    'diff.noPending': 'DSH: no pending proposal in the active editor.',
+  },
+  'zh-CN': {
+    'runtime.notFound': '未找到 DSH 运行时。请从桌面端安装 `dsh` 命令（菜单 → 管理 dsh 命令），或设置 `dshAcp.command`。',
+    'runtime.startFailed': '运行时启动失败：{error}。正在重试…',
+    'runtime.exited': '运行时已退出（代码 {code}{signal}）。正在重连…',
+    'runtime.polluted': '运行时输出被污染（已丢弃 {count}+ 行非 JSON 的 stdout 输出）。可能是某些工具或插件行为异常。',
+    'runtime.pinNotice': '当前 dsh {version}；本扩展已针对 {pin} 验证。',
+    'runtime.mcpPortFallback': 'IDE 工具端口 {port} 被占用，已改用 {actual}。从早先窗口恢复的会话可能无法使用 IDE 工具。',
+    'runtime.autoApprove': '自动批准已开启：所有沙箱提权都会自动放行，不再询问（dshAcp.permissionMode = auto）。',
+    'runtime.initFailed': '无法初始化 DSH 运行时：{message}',
+
+    'banner.install': '如何安装',
+    'banner.npx': '用 npx 重试',
+    'banner.reconnect': '重连',
+    'banner.logs': '显示日志',
+
+    'tab.newSession': '新会话',
+    'tab.resumed': '已恢复的会话',
+    'tab.resuming': '正在恢复…',
+    'tab.cannotResume': '此运行时不支持恢复会话（session/resume 不可用）。请新建会话在此继续；对话记录仍保存在 ~/.dsh。',
+    'tab.resumedNotice': '会话已恢复。ACP 不会重放之前的消息；它们仍保留在桌面端的对话记录里。',
+    'tab.reconnected': '已重新连接。',
+    'tab.interrupted': '已重新连接。上一步被中断——发送消息即可继续。',
+
+    'errors.single-writer': '此会话正在桌面端或另一个窗口中打开。请先在那里关闭，再在这里恢复。',
+    'errors.disconnected': '运行时已断开。正在重连…',
+    'errors.timeout': '运行时未在限定时间内响应。',
+    'errors.method-not-found': '当前运行时不支持此操作（{details}）。',
+    'errors.not-found': '该会话在运行时中已不存在。',
+    'errors.auth': '运行时要求身份验证。',
+    'errors.protocol': '协议不匹配：{message}',
+    'errors.cancelled': '已取消。',
+    'errors.generic': '{message} — {details}',
+
+    'toast.runtimeNotConnected': 'DSH 运行时尚未连接。',
+    'toast.turnRunning': '此会话已有一轮对话正在进行。',
+    'toast.answerNotDelivered': '运行时未连接到扩展旁路，回答未送达。',
+    'toast.openFileFailed': '无法打开 {path}：{message}',
+    'toast.npxSet': '已将 dshAcp.command 设为 npx @deepseek-ai/dsh@{version}。正在重连…',
+    'toast.copied': '已复制。在终端中运行后重新连接。',
+
+    'review.empty': 'DSH：此工作区还没有已接受的更改。',
+    'review.docTitle': '# DSH 会话更改——通过 openDiff 接受（{count} 个文件）',
+    'review.notRepo': '{root}（不是 git 仓库）',
+    'review.acceptedFiles': '已接受的文件：',
+    'review.status': '工作区状态：',
+    'review.diff': '相对 HEAD 的差异：',
+    'review.untracked': '新（未跟踪）文件：',
+    'review.noDiff': '这些文件没有 git 差异（未更改、被 git-ignore 或不在索引中）。',
+
+    'install.info': '请从 DeepSeek Harness 桌面端安装 `dsh` 命令：菜单 → 管理 dsh 命令（或把其内置 CLI 符号链接到 /usr/local/bin）。',
+    'install.copy': '复制符号链接命令',
+    'install.docs': '打开文档',
+
+    'tree.open': '已打开',
+    'tree.openTitle': '打开',
+    'tree.resumeTitle': '恢复 DSH 会话',
+    'tree.noneToResume': 'DSH：此工作区没有可恢复的已关闭会话。',
+    'diff.noPending': 'DSH：当前编辑器中没有待处理的提案。',
+  },
+}
+
+/** `zh`, `zh-cn`, `zh-Hans`, `zh_TW` → 'zh-CN'; anything else → 'en'. */
+export function normalizeLocale(language) {
+  return /^zh(?:[-_]|$)/i.test(String(language ?? '').trim()) ? 'zh-CN' : DEFAULT_LOCALE
+}
+
+/**
+ * Effective UI locale from the `dshAcp.uiLanguage` preference: `auto` (default) follows VS Code's
+ * display language, `en` / `zh-CN` force a table.
+ */
+export function resolveLocale(preference, language) {
+  const pref = String(preference ?? 'auto').trim()
+  return pref && pref !== 'auto' ? normalizeLocale(pref) : normalizeLocale(language)
+}
+
+export function createT(locale) {
+  const table = MESSAGES[locale] ?? MESSAGES[DEFAULT_LOCALE]
+  const fallback = MESSAGES[DEFAULT_LOCALE]
+  return (key, params = {}) => {
+    const template = table[key] ?? fallback[key] ?? key
+    return template.replace(/\{(\w+)\}/g, (m, name) => (name in params ? String(params[name]) : m))
+  }
+}
+
+/** Keys present in English but missing from `locale` (used by tests; empty when complete). */
+export function missingKeys(locale) {
+  return Object.keys(MESSAGES[DEFAULT_LOCALE]).filter((k) => !(k in (MESSAGES[locale] ?? {})))
+}
+
+/** Every `{param}` placeholder used by a key, per locale — tests compare them across locales. */
+export function placeholders(locale, key) {
+  return [...String(MESSAGES[locale]?.[key] ?? '').matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort()
+}
