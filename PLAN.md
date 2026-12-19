@@ -5,6 +5,7 @@
 > **Phase 0 已完成（2026-12-16）**：所有【spike 验证】均已变成结论，见 [`spike/REPORT.md`](spike/REPORT.md)；本文已据此修订（D-5 / D-6 改写，新增 D-14～D-17，新增待拍板项 D-7）。
 > **2026-12-19 在 dsh 0.3.0-rc.4 复验通过：契约零变化**（REPORT §0）。规则：**每次 DSH 升级先跑 `npm run contract`**（探针 + 不变量断言 + 与上一版本 fixture 的形状差异），再信任何新版本。
 > **Phase 1 已完成（2026-12-19，分支 `feat/mvp-extension`）**：扩展宿主烟测 8/8 在真实 VS Code 1.151 + dsh 0.3.0-rc.4 上通过（见 §5 Phase 1 末尾的"实施记录"）。
+> **Phase 2 已完成（2026-12-19，分支 `feat/ide-mcp-server`）**：扩展宿主烟测 18/18（Phase 1 的 8 步 + Phase 2 的 10 步），契约回归 21/21（新增 resume-mcp 探针）。关键发现：`session/resume` 必须重传 `mcpServers` 才能重挂 IDE 工具（见 §5 Phase 2 末尾）。
 
 ---
 
@@ -268,6 +269,15 @@ dsh-vscode-acp/
 **烟测**：`[Smoke] 提示"把 README 第二行改成 X" → diff 标签页 → Accept → Agent 确认`。
 **回归**：Phase 1 全部 + IdeMcpServer 单测（路径越界拒绝、token 校验）。
 **风险/回滚**：MCP server 只监听回环且带 token；端口被占用时回退随机端口并提示"重启后旧会话的 IDE 工具可能失效"。
+
+**实施记录（2026-12-19，`feat/ide-mcp-server`）**
+
+- **工具面**（`src/ide-mcp/tools.js`，纯注入、无 vscode 依赖）：`getDiagnostics`、`getOpenEditors`（调用时按 `attachOpenFile` 门控，关闭时返回 `GET_OPEN_EDITORS_DISABLED`，避免为切换设置重启 server）、`openDiff`、`getDiffResult`、`close_tab`、`closeAllDiffTabs`、`openFile(uri, line?, column?)`；所有路径参数必须解析到工作区文件夹内（`PATH_OUTSIDE_WORKSPACE`），结果沿用 Claude Code 的两段文本协议。
+- **DiffReviewManager**（`src/ide-mcp/diff-review.js`，D-12）：`dsh-diff` 虚拟文档 + `vscode.diff` 原生标签；Accept（编辑器标题 ✓/✗ 按钮，`resourceScheme == dsh-diff` 时显示）写入**用户在 diff 里改过的文本**（未改则写提案原文）并关标签 → `FILE_SAVED`；Reject 或直接关标签 → `DIFF_REJECTED`，不落盘；同一目标重开则旧提案作废；30 分钟超时 → `DIFF_TIMEOUT`。
+- **60 s 超时缓解**：DSH 的 MCP 调用在 60 s 处 `REQUEST_TIMEOUT`（烟测实测）。openDiff 在 55 s 未决时返回 `DIFF_PENDING`，Agent 用 `getDiffResult(tab_name)` 继续等（每次 ≤55 s）；烟测覆盖"慢决定 → DIFF_PENDING → getDiffResult → FILE_SAVED"。
+- **D-8 补全**：`session/resume` 不带 `mcpServers` 时会话丢失全部 MCP 工具（探针 `spike/acp-probe-resume-mcp.mjs`，`PROBE_RESUME_WITHOUT_MCP=1` 复现）；带参数则重挂（服务端立即收到 `POST /mcp`）。两条恢复路径（运行时重连、冷启动）现在都带 IDE server，"宿主重启后恢复的会话仍能调用 getDiagnostics" 由烟测以 controller 级模拟验证（`vscode.Extension` 没有 `deactivate()`，故用旧 controller `stop()` + 同一 SecretStorage/workspaceState 新建 controller 等价模拟）。
+- **其他**：「Review Session Changes」= git 扩展 API 识别仓库（回退 `git rev-parse`）+ `git status/diff HEAD/ls-files --others` 汇总为只读 diff 文档，已接受文件列表写入头部，accepted 路径持久化到 workspaceState；深链 `vscode://richarddou.dsh-vscode-acp/open?prompt=&session=`（`registerUriHandler`）；权限模式新增 `auto`（显式开启，横幅常驻，配置变更即时生效）；`deactivate()` 真正调用 `controller.stop()`。
+- **有意差距**：ACP 下无法区分主会话与子代理的 MCP 调用，`getOpenEditors` 的"子代理拒绝"未实现，只按设置门控；diff 右侧文档可编辑但 Cmd+S 不做拦截，接受必须点 ✓（或命令面板）。
 
 ### Phase 3 — 加固（5 天）
 

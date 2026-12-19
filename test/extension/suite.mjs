@@ -136,6 +136,214 @@ export async function run() {
       return { reply: last.slice(0, 40) }
     })
 
+    // ───────────────────────── Phase 2: IDE integration ─────────────────────────
+    const workspaceFs = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath
+    const readme = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'README.md')
+    const readReadme = () => vscode.workspace.fs.readFile(readme).then((b) => b.toString())
+    const readmeText0 = await readReadme()
+    const lastTools = (id, n = 4) => controller.tabs.get(id).items.filter((i) => i.kind === 'tool').slice(-n)
+    const titlesOf = (id) => lastTools(id, 8).map((t) => `${t.title}${t.input ? ` ${t.input.replace(/\s+/g, ' ').slice(0, 160)}` : ''}`).join(' | ')
+    const diffTabFor = (review) => vscode.window.tabGroups.all.flatMap((g) => [...g.tabs]).find((t) => t.input?.modified?.toString() === review.modified)
+    const lastStop = (id) => controller.tabs.get(id).status === 'idle'
+
+    /** Prompt for an openDiff proposal and wait until either the review opens or the turn ends. */
+    const proposeAndWait = async (marker) => {
+      const lines = readmeText0.split('\n')
+      lines.splice(1, 0, marker)
+      const proposed = lines.join('\n')
+      // Do NOT await the turn here: it can only finish after the user accepts/rejects, and DSH's
+      // MCP client gives up after 60 s. Act on the review first, then await `turn`.
+      const fromIndex = controller.tabs.get(tabId).items.length
+      const turn = controller.sendPrompt(tabId, `调用 vscode MCP 的 openDiff 工具：old_file_path 和 new_file_path 都填 README.md，new_file_contents 必须原样传入下面 <<< >>> 之间的完整内容（不要改动、不要先直接写文件）：\n<<<\n${proposed}\n>>>\n如果 openDiff 返回 DIFF_PENDING，说明用户还在审阅：请调用 getDiffResult（tab_name 用返回的标签名）等待用户决定，只要它仍返回 DIFF_PENDING 就继续调用，直到拿到 FILE_SAVED 或 DIFF_REJECTED。最后把最终结果的两段文本原样告诉我，不要自行读写文件来验证。`)
+      await waitFor(() => controller.diffReview.list().length > 0 || lastStop(tabId), { label: 'diff review to open (or turn to end)', timeoutMs: 120_000 })
+      return { review: controller.diffReview.list()[0] ?? null, turn, fromIndex }
+    }
+    /** Tools created during the turn that started at `fromIndex`. */
+    const toolsSince = (id, fromIndex) => controller.tabs.get(id).items.slice(fromIndex).filter((i) => i.kind === 'tool')
+
+    await step('openDiff → Accept → FILE_SAVED → file on disk has the proposal, change recorded', async () => {
+      const marker = `smoke-accept-${Date.now()}`
+      const { review, turn, fromIndex } = await proposeAndWait(marker)
+      if (!review) { await turn; throw new Error(`agent did not call openDiff; tools=${titlesOf(tabId)}`) }
+      await waitFor(() => diffTabFor(review), { label: 'native diff tab', timeoutMs: 15_000 })
+      await waitFor(() => vscode.window.activeTextEditor?.document.uri.toString() === review.modified, { label: 'diff editor active', timeoutMs: 5_000 }).catch(() => {})
+      const viaCommand = await vscode.commands.executeCommand('dshAcp.diff.accept')
+      if (!viaCommand) await controller.diffReview.accept(vscode.Uri.parse(review.modified))
+      await turn
+      await waitFor(() => lastStop(tabId), { label: 'accept turn to finish' })
+      const onDisk = await readReadme()
+      const tool = toolsSince(tabId, fromIndex).find((t) => /openDiff/i.test(t.title))
+      if (!onDisk.includes(marker)) throw new Error('file on disk does not contain the accepted proposal')
+      if (!tool || !tool.output.join('').includes('FILE_SAVED')) throw new Error(`tool output lacks FILE_SAVED: ${tool?.output.join('')}`)
+      if (!controller.accepted.has(review.newAbs)) throw new Error('accepted change was not recorded')
+      if (diffTabFor(review)) throw new Error('diff tab still open after accept')
+      return { tabName: review.tabName, viaCommand, toolTitle: tool.title, accepted: [...controller.accepted] }
+    })
+
+    await step('slow decision: openDiff returns DIFF_PENDING before DSH\'s 60 s limit, getDiffResult then picks up FILE_SAVED', async () => {
+      const marker = `smoke-pending-${Date.now()}`
+      const previous = controller.diffReview.pendingAfterMs
+      controller.diffReview.pendingAfterMs = 800
+      try {
+        const { review, turn, fromIndex } = await proposeAndWait(marker)
+        if (!review) { await turn; throw new Error(`agent did not call openDiff; tools=${titlesOf(tabId)}`) }
+        // The agent should see DIFF_PENDING and call getDiffResult (blocking). Accept while it waits.
+        await waitFor(() => toolsSince(tabId, fromIndex).some((t) => /getDiffResult/i.test(t.title)) || lastStop(tabId), { label: 'agent to poll getDiffResult', timeoutMs: 60_000 })
+        const polling = toolsSince(tabId, fromIndex).find((t) => /getDiffResult/i.test(t.title))
+        const openSoFar = toolsSince(tabId, fromIndex).find((t) => /openDiff/i.test(t.title))
+        if (!polling) throw new Error(`agent did not call getDiffResult after DIFF_PENDING; openDiff output=${openSoFar?.output.join('')}; tools=${titlesOf(tabId)}`)
+        const viaCommand = await vscode.commands.executeCommand('dshAcp.diff.accept')
+        if (!viaCommand) await controller.diffReview.accept(vscode.Uri.parse(review.modified))
+        await turn
+        await waitFor(() => lastStop(tabId), { label: 'pending turn to finish' })
+        // Re-read the cards: store updates are immutable, so the pre-accept snapshot is stale.
+        const open = toolsSince(tabId, fromIndex).find((t) => /openDiff/i.test(t.title))
+        const finalPoll = toolsSince(tabId, fromIndex).filter((t) => /getDiffResult/i.test(t.title)).at(-1)
+        if (!open?.output.join('').includes('DIFF_PENDING')) throw new Error(`openDiff did not report DIFF_PENDING: ${open?.output.join('')}`)
+        if (!finalPoll?.output.join('').includes('FILE_SAVED')) throw new Error(`getDiffResult did not report FILE_SAVED: ${finalPoll?.output.join('')} (calls: ${toolsSince(tabId, fromIndex).filter((t) => /getDiffResult/i.test(t.title)).length})`)
+        const onDisk = await readReadme()
+        if (!onDisk.includes(marker)) throw new Error('accepted pending proposal was not written')
+        return { openOut: open.output.join(''), resultOut: finalPoll.output.join(''), getDiffResultCalls: toolsSince(tabId, fromIndex).filter((t) => /getDiffResult/i.test(t.title)).length }
+      } finally { controller.diffReview.pendingAfterMs = previous }
+    })
+
+    await step('openDiff → Reject → DIFF_REJECTED → file unchanged', async () => {
+      const marker = `smoke-reject-${Date.now()}`
+      const { review, turn, fromIndex } = await proposeAndWait(marker)
+      if (!review) { await turn; throw new Error(`agent did not call openDiff; tools=${titlesOf(tabId)}`) }
+      const viaCommand = await vscode.commands.executeCommand('dshAcp.diff.reject')
+      if (!viaCommand) await controller.diffReview.reject(vscode.Uri.parse(review.modified))
+      await turn
+      await waitFor(() => lastStop(tabId), { label: 'reject turn to finish' })
+      const onDisk = await readReadme()
+      const tool = toolsSince(tabId, fromIndex).find((t) => /openDiff/i.test(t.title))
+      if (onDisk.includes(marker)) throw new Error('a REJECTED proposal was written to disk')
+      if (!tool || !tool.output.join('').includes('DIFF_REJECTED')) throw new Error(`tool output lacks DIFF_REJECTED: ${tool?.output.join('')}`)
+      return { viaCommand, toolTitle: tool.title }
+    })
+
+    await step('openDiff → user closes the tab directly → DIFF_REJECTED, nothing written', async () => {
+      const marker = `smoke-close-${Date.now()}`
+      const { review, turn, fromIndex } = await proposeAndWait(marker)
+      if (!review) { await turn; throw new Error(`agent did not call openDiff; tools=${titlesOf(tabId)}`) }
+      const tab = diffTabFor(review)
+      if (!tab) throw new Error('no diff tab to close')
+      await vscode.window.tabGroups.close(tab)
+      await turn
+      await waitFor(() => lastStop(tabId), { label: 'close-tab turn to finish' })
+      const onDisk = await readReadme()
+      const tool = toolsSince(tabId, fromIndex).find((t) => /openDiff/i.test(t.title))
+      if (onDisk.includes(marker)) throw new Error('closing the tab wrote the proposal')
+      if (!tool || !tool.output.join('').includes('DIFF_REJECTED')) throw new Error(`tool output lacks DIFF_REJECTED: ${tool?.output.join('')}`)
+      return { toolTitle: tool.title }
+    })
+
+    await step('getOpenEditors lists README; openFile opens README.md at line 3 (agent answer → editor)', async () => {
+      await vscode.window.showTextDocument(readme, { preview: false })
+      const fromIndex = controller.tabs.get(tabId).items.length
+      await controller.sendPrompt(tabId, '依次调用 vscode MCP 的两个工具：先 getOpenEditors（无参数），再 openFile（uri 填 README.md，line 填 3）。然后把两个工具返回的文本分别原样告诉我。')
+      await waitFor(() => lastStop(tabId), { label: 'editors/open turn to finish' })
+      const tools = toolsSince(tabId, fromIndex)
+      const editors = tools.find((t) => /getOpenEditors/i.test(t.title))
+      const opened = tools.find((t) => /openFile/i.test(t.title))
+      if (!editors || !editors.output.join('').includes('README.md')) throw new Error(`getOpenEditors did not list README.md: ${editors?.output.join('')}`)
+      if (!opened || !opened.output.join('').includes('OPENED README.md:3')) throw new Error(`openFile result unexpected: ${opened?.output.join('')}`)
+      const active = vscode.window.activeTextEditor
+      if (!active || !active.document.uri.fsPath.endsWith('README.md')) throw new Error(`active editor is not README.md: ${active?.document.uri.fsPath}`)
+      if (active.selection.active.line !== 2) throw new Error(`cursor not at line 3: ${active.selection.active.line + 1}`)
+      return { editorsOut: editors.output.join('').slice(0, 80), openOut: opened.output.join(''), cursorLine: active.selection.active.line + 1 }
+    })
+
+    await step('selection attachment (D-11): the prompt sent to ACP carries <ide_selection> with the exact selected text', async () => {
+      const editor = await vscode.window.showTextDocument(readme)
+      const sel = new vscode.Selection(0, 0, 1, 0)
+      editor.selection = sel
+      const expected = editor.document.getText(sel)
+      const captured = []
+      const original = controller.acp.prompt.bind(controller.acp)
+      controller.acp.prompt = async (p) => { captured.push(p.text); return original(p) }
+      try {
+        await controller.sendPrompt(tabId, '只回复 ok')
+        await waitFor(() => lastStop(tabId), { label: 'attachment turn' })
+      } finally { controller.acp.prompt = original }
+      const sent = captured[0] ?? ''
+      const header = '<ide_selection path="README.md" startLine="1" endLine="2" startColumn="1">'
+      if (!sent.includes(header)) throw new Error(`no ide_selection header in prompt: ${JSON.stringify(sent.slice(0, 200))}`)
+      if (!sent.includes(expected)) throw new Error('selected text does not match the editor selection')
+      if (!sent.includes('<ide_opened_file path="README.md" line="2"')) throw new Error('ide_opened_file missing')
+      return { attached: sent.slice(sent.indexOf('<ide_selection')).slice(0, 140) }
+    })
+
+    await step('auto permission mode: sandbox escalation completes with NO approval card, banner shown, then restored', async () => {
+      const cfg = vscode.workspace.getConfiguration('dshAcp')
+      await cfg.update('permissionMode', 'auto', vscode.ConfigurationTarget.Global)
+      try {
+        await waitFor(() => controller.policy.mode === 'auto' && controller.runtime.banner?.text?.startsWith('Auto-approve'), { label: 'auto mode + banner', timeoutMs: 10_000 })
+        let cardSeen = false
+        const watch = setInterval(() => { if (controller.tabs.get(tabId).permissions.length) cardSeen = true }, 25)
+        const target = `${workspaceFs}/../dsh-acp-smoke-auto-${Date.now()}.txt`
+        try {
+          await controller.sendPrompt(tabId, `用 bash 执行 \`echo auto > ${target}\`，然后 cat 出来，最后删除它。`)
+          await waitFor(() => lastStop(tabId), { label: 'auto-mode turn', timeoutMs: 180_000 })
+        } finally { clearInterval(watch) }
+        const tab = controller.tabs.get(tabId)
+        if (tab.status !== TAB_STATUS.IDLE) throw new Error(`turn ended in ${tab.status}: ${tab.error}`)
+        if (cardSeen) throw new Error('a permission card was shown in auto mode')
+        return { banner: controller.runtime.banner.text.slice(0, 60), lastStopReason: tab.lastStopReason }
+      } finally { await cfg.update('permissionMode', 'ask', vscode.ConfigurationTarget.Global) }
+    })
+
+    await step('Review Session Changes opens a read-only diff document listing the accepted files', async () => {
+      const doc = await controller.reviewChanges()
+      if (!doc || doc.languageId !== 'diff') throw new Error(`expected a diff document, got ${doc?.languageId}`)
+      const text = doc.getText()
+      if (!text.startsWith('# DSH session changes')) throw new Error('missing review header')
+      if (!text.includes('spike/workspace/README.md')) throw new Error('accepted README not listed')
+      if (!vscode.window.visibleTextEditors.some((e) => e.document === doc)) throw new Error('review document not shown')
+      return { language: doc.languageId, lines: text.split('\n').length, head: text.split('\n').slice(0, 3).join(' | ') }
+    })
+
+    await step('deep link vscode://…/open?prompt= creates a tab and sends the prompt', async () => {
+      const before = controller.registry.list().length
+      const uri = vscode.Uri.parse('vscode://richarddou.dsh-vscode-acp/open?prompt=' + encodeURIComponent('只回复两个字母：ok'))
+      const handled = await controller.handleDeepLink(uri)
+      if (!handled) throw new Error('deep link not handled')
+      const tabId2 = controller.registry.activeTabId
+      if (controller.registry.list().length !== before + 1) throw new Error('no new tab for the deep link')
+      await waitFor(() => controller.tabs.get(tabId2).inFlight === false && controller.tabs.get(tabId2).items.some((i) => i.kind === 'assistant'), { label: 'deep-link turn', timeoutMs: 120_000 })
+      const tab2 = controller.tabs.get(tabId2)
+      if (tab2.status !== TAB_STATUS.IDLE) throw new Error(`deep-link turn ended in ${tab2.status}: ${tab2.error}`)
+      if (!controller.handleDeepLink(vscode.Uri.parse('vscode://richarddou.dsh-vscode-acp/other'))) throw new Error('unknown path should return false, not throw')
+      return { tabId: tabId2, reply: tab2.items.filter((i) => i.kind === 'assistant').at(-1).text.slice(0, 40) }
+    })
+
+    await step('host restart (old controller.stop() → fresh Controller over the same storage): same MCP url/token, session resumed, getDiagnostics works (D-8)', async () => {
+      // `vscode.Extension` has no deactivate(); simulate what the host does on "Restart Extension Host":
+      // deactivate() → controller.stop(); activate() → new Controller(context.secrets/workspaceState/globalState).start().
+      const { Controller } = await import('../../src/controller.js')
+      const urlBefore = controller.mcp.url
+      const sid = controller.tabs.get(tabId).sessionId
+      await controller.stop()
+      const c2 = new Controller({ log: exports.log, secrets: exports.context.secrets, workspaceState: exports.context.workspaceState, globalState: exports.context.globalState })
+      const untap = c2.log.tap((line) => logLines.push(line))
+      try {
+        await c2.start()
+        await waitFor(() => c2.runtime.state === 'ready', { label: 'new controller ready', timeoutMs: 90_000 })
+        if (c2.mcp.url !== urlBefore) throw new Error(`MCP url changed across host restart: ${urlBefore} → ${c2.mcp.url}${c2.mcp.fellBack ? ' (port fallback)' : ''}`)
+        const restored = c2.registry.bySession(sid)
+        if (!restored) throw new Error('session tab was not restored from workspaceState')
+        await waitFor(() => c2.tabs.get(restored.tabId)?.status === 'idle', { label: 'restored tab resumed', timeoutMs: 30_000 })
+        const from = c2.tabs.get(restored.tabId).items.length
+        await c2.sendPrompt(restored.tabId, '调用 vscode MCP 的 getDiagnostics 工具（不传参数），把返回文本原样告诉我。')
+        await waitFor(() => c2.tabs.get(restored.tabId).inFlight === false, { label: 'post-restart turn', timeoutMs: 120_000 })
+        const tab2 = c2.tabs.get(restored.tabId)
+        const tool = tab2.items.slice(from).filter((i) => i.kind === 'tool').find((t) => /getDiagnostics/i.test(t.title))
+        if (!tool) throw new Error(`getDiagnostics not callable after restart; status=${tab2.status} error=${tab2.error}`)
+        if (!c2.accepted.size) throw new Error('accepted changes not restored from workspaceState')
+        return { url: c2.mcp.url, resumedTabId: restored.tabId, notice: tab2.notice, toolTitle: tool.title, accepted: c2.accepted.size }
+      } finally { untap(); await c2.stop() }
+    })
+
     report.ok = true
   } catch (error) {
     report.error = String(error?.stack ?? error)

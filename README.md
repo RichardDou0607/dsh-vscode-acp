@@ -4,10 +4,11 @@ DSH for VS Code — a native VS Code chat extension whose agent runtime is
 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH), driven
 through the **official ACP profile** (`dsh --profile acp`, ACP v1 over stdio).
 The extension owns the runtime as a child process and exposes a small loopback
-MCP server so the agent can use the editor (diagnostics now; native diff review in Phase 2).
+MCP server so the agent can use the editor: diagnostics, open editors, open files,
+and **native diff review** of proposed edits (nothing is written until you accept).
 
-Status: **Phase 1 (MVP extension) complete** — verified on VS Code 1.151 against
-DSH 0.3.0-rc.3 and 0.3.0-rc.4 (ACP contract unchanged between them).
+Status: **Phase 1 (MVP) and Phase 2 (IDE integration) complete** — verified on
+VS Code 1.151 against DSH 0.3.0-rc.3 and 0.3.0-rc.4 (ACP contract unchanged between them).
 Design, decisions and the phased plan live in [PLAN.md](./PLAN.md); the host↔UI
 message contract is [docs/webview-protocol.md](./docs/webview-protocol.md).
 
@@ -41,6 +42,23 @@ npm run package          # dsh-vscode-acp-<version>.vsix (local install only)
 Install the VSIX with `code --install-extension dsh-vscode-acp-0.1.0.vsix`, then open the
 **DSH** view in the Activity Bar. For development press F5 ("Run Extension").
 
+Deep link: `vscode://richarddou.dsh-vscode-acp/open?prompt=<urlencoded>&session=<id>` opens a
+new (or the given) session and sends the prompt.
+
+## IDE tools the agent can call
+
+| Tool | What it does |
+| --- | --- |
+| `openDiff(old, new, contents, tab_name)` | Opens a native diff tab and waits for you: ✓ Accept writes the file (`FILE_SAVED`), ✗ Reject or closing the tab writes nothing (`DIFF_REJECTED`). Still thinking after ~55 s → `DIFF_PENDING`, the agent keeps waiting with `getDiffResult`. |
+| `getDiffResult(tab_name)` | Waits (≤55 s) for your decision on an open proposal. |
+| `close_tab` / `closeAllDiffTabs` | Close proposal tabs (closing = rejecting). |
+| `getDiagnostics(uri?)` | VS Code problems for one file or the workspace. |
+| `getOpenEditors()` | Open editors with cursor lines (gated by `dshAcp.attachOpenFile`). |
+| `openFile(uri, line?)` | Takes you to a file/line the agent mentions. |
+
+**DSH: Review Session Changes** (tree view toolbar) shows a read-only diff of everything you accepted.
+Paths outside the workspace folders are refused (`PATH_OUTSIDE_WORKSPACE`).
+
 ## After every DSH upgrade: `npm run contract`
 
 The extension depends on the exact ACP surface of `dsh --profile acp` (see
@@ -57,7 +75,7 @@ assertions without re-running the probes with `npm run contract -- --fixtures-on
 | `dshAcp.command` | `""` | Explicit `dsh` path (empty = auto-resolve) |
 | `dshAcp.profile` | `acp` | Profile to launch; derive a dedicated profile later to get plugins inside VS Code |
 | `dshAcp.pinVersion` | `0.3.0-rc.4` | npx fallback version + "verified against" banner |
-| `dshAcp.permissionMode` | `ask` | `ask`: every sandbox escalation shows a card; `allowSameKind`: once you allow a tool, that tool title is auto-allowed for the session |
+| `dshAcp.permissionMode` | `ask` | `ask`: every sandbox escalation shows a card; `allowSameKind`: once you allow a tool, that tool title is auto-allowed for the session; `auto`: **nothing is asked** — explicit opt-in with a persistent warning banner |
 | `dshAcp.ideMcpPort` | `47321` | Preferred loopback port for the IDE MCP server (random fallback when busy) |
 | `dshAcp.attachOpenFile` / `dshAcp.attachSelection` | `true` | Append `<ide_opened_file>` / `<ide_selection>` to every prompt |
 | `dshAcp.traceProtocol` | `false` | Redacted ACP wire trace in the "DSH (ACP)" output channel |
@@ -70,3 +88,8 @@ assertions without re-running the probes with `npm run contract -- --fixtures-on
 - Images are disabled in the `acp` profile (`promptCapabilities.image:false`).
 - `acp` profile has the factory tool stack only (user plugins are not mounted — D-7).
 - Resumed sessions do not replay earlier messages; the transcript stays in `~/.dsh`.
+- DSH's MCP tool calls time out after 60 s, hence the `DIFF_PENDING` / `getDiffResult` dance for
+  slow reviews; asking the runtime to wait longer is an upstream (Phase 4-A) item.
+- The agent decides whether to use `openDiff` (the tool description steers it); DSH's own file
+  tools still write directly. Sub-agent calls cannot be told apart through ACP, so `getOpenEditors`
+  is gated by setting only.
