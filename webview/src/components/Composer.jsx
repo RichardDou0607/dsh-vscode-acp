@@ -510,10 +510,9 @@ export default function Composer({
                 model={{ list: pickers.model.list, value: pickers.model.value }}
                 effort={pickers.effort ? { list: pickers.effort.list, value: pickers.effort.value } : null}
                 state={pillStatus}
-                onPick={(configId, value) => {
-                  pick(configId, value)
-                  if (configId === 'model') closeMenu() // the choice is done; effort picks keep the menu open for cycling
-                }}
+                // Both picks keep the menu open: model and effort are adjusted together, in one go
+                // (feedback: "改完模型还要重新点开才能改思考程度"). Outside click / Escape closes.
+                onPick={pick}
                 open={menu === 'model'}
                 onToggle={(open) => setMenu(open ? 'model' : null)}
                 openNonce={pickerRequest ? pickerRequest.nonce : 0}

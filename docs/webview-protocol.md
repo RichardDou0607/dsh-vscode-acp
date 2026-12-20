@@ -87,10 +87,10 @@ dismissal; Escape closes; nothing draws a focus ring):
 
 - **Model · effort — one control** (after Claude Code's "Switch model or effort"): a pill `button
   role=combobox` showing the model name with the effort right behind it. Its listbox holds the model
-  rows grouped by provider (description, check on the current one; picking one applies it and closes
-  the menu), a divider, then the effort section: a header that cycles the level on click and a chip
-  row to pick one directly (picks keep the menu open). `state` ('live' | 'cached' | 'pending') is the
-  pill's dot.
+  rows grouped by provider (description, check on the current one), a divider, then the effort section:
+  a header that cycles the level on click and a chip row to pick one directly. Every pick applies at
+  once and KEEPS the menu open — model and effort are adjusted together in one go; outside click or
+  Escape closes. `state` ('live' | 'cached' | 'pending') is the pill's dot.
 - **Mode**: the `⚡ <mode>` chip opens a right-aligned listbox of the three permission modes
   (label · description · check); **Shift+Tab** in the textarea cycles them.
 - **➕**: the attachment menu above.

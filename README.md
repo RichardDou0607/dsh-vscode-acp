@@ -45,7 +45,7 @@ npm run test:installed   # the packaged VSIX (unpacks *.vsix), real ~/.dsh, zh-C
 npm run package          # dsh-vscode-acp-<version>.vsix (local install only)
 ```
 
-Install the VSIX with `code --install-extension dsh-vscode-acp-0.6.5.vsix`, then open the **DSH**
+Install the VSIX with `code --install-extension dsh-vscode-acp-0.6.6.vsix`, then open the **DSH**
 view — it lives in the **Secondary Side Bar** on the right (top-right "DSH" icon). One compact
 header: the current session's title (click to switch or close open sessions), **+** for a new
 session and a **history** button listing every session across all folders; the model / reasoning

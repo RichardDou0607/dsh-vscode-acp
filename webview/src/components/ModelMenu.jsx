@@ -20,8 +20,9 @@ const nameOf = (list, value) => (Array.isArray(list) ? list.find((o) => o.value 
  * Model + reasoning effort, ONE control (after Claude Code's "Switch model or effort" pill): a
  * pill button `model effort ▾` opens a listbox — the model rows (grouped by provider, description,
  * check on the current one) and, below a divider, the effort section: a header row that cycles the
- * level on click plus a chip row to pick one directly. Picks post immediately (`onPick`), the pill
- * reflects what the host confirmed, and `openNonce` opens the menu for `/model` or `/effort`.
+ * level on click plus a chip row to pick one directly. Picks post immediately (`onPick`) and the menu
+ * STAYS OPEN so model and effort can be adjusted in one go; the pill and the check marks reflect what
+ * the host confirmed. `openNonce` opens the menu for `/model` or `/effort`.
  * `state` ('live' | 'cached' | 'pending') is shown as the dot with its tooltip.
  */
 export default function ModelMenu({ model, effort, state = 'live', onPick, open, onToggle, openNonce = 0, focusSection = 'model' }) {
