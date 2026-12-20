@@ -285,28 +285,65 @@ export class Controller {
   /** D-7: after (re)connecting, resume every tab that has a sessionId; flag interrupted turns. */
   async #resumeRestoredTabs(features) {
     if (!features.session.resume) return
+    // Every persisted session with its real cwd, once: lets a tab whose folder moved resume in the
+    // session's own directory (dsh-acp refuses a cwd mismatch), and is null when listing is unavailable.
+    const persisted = features.session.list ? await this.#listPersistedSessions() : null
     for (const [tabId, tab] of this.tabs) {
       if (!tab.sessionId) continue
+      const cwd = persisted?.get(tab.sessionId) ?? tab.cwd ?? this.workspaceCwd
       try {
-        const resumedOptions = await this.acp.resumeSession({ sessionId: tab.sessionId, cwd: tab.cwd || this.workspaceCwd, mcpServers: this.#ideMcpServers() })
+        const resumedOptions = await this.acp.resumeSession({ sessionId: tab.sessionId, cwd, mcpServers: this.#ideMcpServers() })
         // First open of a window: the resumed session's model/effort list is what fills the pickers.
         if (resumedOptions?.length) { this.tabs.set(tabId, setConfig(this.tabs.get(tabId) ?? tab, resumedOptions)); this.#cacheConfig(resumedOptions) }
         const wasInFlight = this.registry.tabs.get(tabId)?.inFlight
         this.registry.setInFlight(tabId, false)
-        this.#rememberSession(tab.sessionId, { cwd: tab.cwd, title: tab.title })
+        this.#rememberSession(tab.sessionId, { cwd, title: tab.title })
         const notice = wasInFlight
           ? this.t('tab.interrupted')
           : (tab.items.length ? this.t('tab.reconnected') : this.t('tab.resumedNotice'))
         // Keep whatever history this tab already shows; only the status and notice change.
-        this.tabs.set(tabId, { ...tab, status: TAB_STATUS.IDLE, inFlight: false, error: null, notice })
+        this.tabs.set(tabId, { ...tab, cwd, status: TAB_STATUS.IDLE, inFlight: false, error: null, notice })
       } catch (error) {
         const e = classifyError(error)
         this.log.warn(`resume ${tab.sessionId?.slice(0, 8)} failed: ${e.kind} ${e.message}`)
+        if (e.kind === ERROR_KIND.NOT_RESUMABLE) { this.tabs.set(tabId, this.#recoverUnresumable(tabId, tab)); this.registry.setInFlight(tabId, false); continue }
         this.tabs.set(tabId, failTurn({ ...tab, inFlight: false }, userMessage(e, this.t)))
         this.registry.setInFlight(tabId, false)
       }
     }
+    this.#persistIndex()
     this.#persist()
+  }
+
+  /** Every session the runtime has on disk: Map<sessionId, cwd>. Tolerant — null when the store cannot be read. */
+  async #listPersistedSessions() {
+    try {
+      return new Map((await this.acp.listSessions({})).map((s) => [s.sessionId, s.cwd]))
+    } catch (error) {
+      this.log.debug(`session/list (all) failed: ${classifyError(error).message}`)
+      return null
+    }
+  }
+
+  /**
+   * A restored or picked session the runtime cannot resume — its persisted files are gone (e.g. "Clear
+   * history" ran in another window, which deletes every folder's sessions but can only close that
+   * window's tabs) or it is a subagent's. Forget the stale id everywhere, keep the tab as a FRESH session
+   * with an explanatory notice (the caller creates it through #ensureSession); never an error tab.
+   */
+  #recoverUnresumable(tabId, tab) {
+    const stale = tab.sessionId
+    if (stale) { this.index.delete(stale); this.titles.delete(stale); this.registry.bind(tabId, null) }
+    this.registry.setInFlight(tabId, false)
+    this.registry.setTitle(tabId, this.t('tab.newSession'))
+    const fresh = { ...createTab({ tabId, cwd: tab.cwd || this.workspaceCwd, title: this.t('tab.newSession') }), notice: this.t('tab.notResumableRecovered', { id: String(stale ?? '').slice(0, 8) }) }
+    this.log.warn(`session ${String(stale).slice(0, 8)} is not resumable → fresh session for tab ${tabId.slice(0, 8)}`)
+    return fresh
+  }
+
+  #persistIndex() {
+    this.globalState.update(INDEX_KEY, Object.fromEntries(this.index)).catch((e) => this.log.warn(`persist session index failed: ${e.message}`))
+    this.globalState.update(TITLES_KEY, Object.fromEntries(this.titles)).catch((e) => this.log.warn(`persist titles failed: ${e.message}`))
   }
 
   async stop() {
@@ -515,7 +552,9 @@ export class Controller {
         const created = await this.acp.newSession({ cwd: tab.cwd, mcpServers: this.#ideMcpServers() })
         const latest = this.tabs.get(tabId)
         if (!latest || latest.sessionId) return latest ?? null
-        const next = setSession({ ...latest, notice: null, status: TAB_STATUS.IDLE, error: null }, created)
+        // Only our own "connecting…" line is cleared here; a host notice the tab already carries (e.g. the
+        // recovery note after an unresumable session) stays until the next user message.
+        const next = setSession({ ...latest, notice: latest.notice === this.t('session.connecting') ? null : latest.notice, status: TAB_STATUS.IDLE, error: null }, created)
         this.tabs.set(tabId, next)
         this.registry.bind(tabId, created.sessionId)
         this.#rememberSession(created.sessionId, { cwd: tab.cwd, title: next.title })
@@ -610,15 +649,26 @@ export class Controller {
     this.tabs.set(tabId, tab)
     if (this.runtime.state === RUNTIME_STATE.READY && this.acp?.features?.session.resume) {
       try {
-        const resumedOptions = await this.acp.resumeSession({ sessionId, cwd: sessionCwd, mcpServers: this.#ideMcpServers() })
+        // The session's real directory wins over the index (a folder may have moved since it was recorded).
+        const persistedCwd = this.acp.features.session.list ? (await this.#listPersistedSessions())?.get(sessionId) : undefined
+        const resumeCwd = persistedCwd ?? sessionCwd
+        const resumedOptions = await this.acp.resumeSession({ sessionId, cwd: resumeCwd, mcpServers: this.#ideMcpServers() })
         const resumedTab = { ...tab, status: TAB_STATUS.IDLE, notice: this.t('tab.resumedNotice') }
-        this.tabs.set(tabId, resumedOptions?.length ? setConfig(resumedTab, resumedOptions) : resumedTab)
+        this.tabs.set(tabId, resumedOptions?.length ? setConfig(resumedTab, resumedOptions) : { ...resumedTab, cwd: resumeCwd })
         if (resumedOptions?.length) this.#cacheConfig(resumedOptions)
       } catch (error) {
-        this.tabs.set(tabId, failTurn({ ...tab, inFlight: false }, userMessage(classifyError(error), this.t)))
+        const e = classifyError(error)
+        if (e.kind === ERROR_KIND.NOT_RESUMABLE) {
+          // The history entry points at files that are gone: forget it and keep the tab as a fresh session.
+          this.tabs.set(tabId, this.#recoverUnresumable(tabId, this.tabs.get(tabId) ?? tab))
+          this.#toast('warn', this.t('toast.sessionNotResumable'))
+          void this.#ensureSession(tabId)
+        } else {
+          this.tabs.set(tabId, failTurn({ ...tab, inFlight: false }, userMessage(e, this.t)))
+        }
       }
     }
-    this.#persist(); this.#broadcastSnapshot(); this.#refreshSessions()
+    this.#persist(); this.#persistIndex(); this.#broadcastSnapshot(); this.#refreshSessions()
     this.events.emit('didChangeTabs')
     return tabId
   }
@@ -928,6 +978,20 @@ export class Controller {
 
   /** Session list for the history picker: open tabs ∪ global index (every folder) ∪ the runtime's list for this cwd. */
   async #refreshSessions() {
+    // History entries whose files are gone (cleared from another window) drop out of the index first,
+    // so they leave the picker now instead of surfacing as "not resumable" when picked. The runtime does
+    // not list sessions that are open in this process, so open tabs are exempt.
+    if (this.acp?.features?.session.list) {
+      try {
+        const persisted = await this.#listPersistedSessions()
+        if (persisted) {
+          const open = new Set(this.registry.list().map((t) => t.sessionId))
+          let dropped = 0
+          for (const [sessionId] of this.index) if (!open.has(sessionId) && !persisted.has(sessionId)) { this.index.delete(sessionId); this.titles.delete(sessionId); dropped++ }
+          if (dropped) { this.log.info(`history: dropped ${dropped} indexed session(s) that are no longer on disk`); this.#persistIndex() }
+        }
+      } catch (error) { this.log.debug(`session/list (all) failed: ${classifyError(error).message}`) }
+    }
     const sessions = []
     const push = (entry) => { if (!sessions.some((x) => x.sessionId === entry.sessionId)) sessions.push(entry) }
     for (const t of this.registry.list()) if (t.sessionId) push({ sessionId: t.sessionId, cwd: t.cwd, folder: basename(t.cwd || this.workspaceCwd), title: t.title, open: true, updatedAt: this.index.get(t.sessionId)?.updatedAt ?? null })

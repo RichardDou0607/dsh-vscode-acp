@@ -17,9 +17,12 @@ export const ERROR_KIND = Object.freeze({
   AUTH: 'auth',
   PROTOCOL: 'protocol',
   RUNTIME: 'runtime',
+  /** -32602 "session is not resumable": no persisted header on disk (deleted / never flushed) or a subagent session. */
+  NOT_RESUMABLE: 'not-resumable',
 })
 
 const SINGLE_WRITER = /already owned by an active write handle/i
+const NOT_RESUMABLE = /session is not resumable/i
 
 export class AcpError extends Error {
   /**
@@ -51,6 +54,7 @@ export function userMessage(error, t = null) {
     case ERROR_KIND.AUTH: return t ? t(key) : 'The runtime requires authentication.'
     case ERROR_KIND.PROTOCOL: return t ? t(key, { message: error.message }) : `Protocol mismatch: ${error.message}`
     case ERROR_KIND.CANCELLED: return t ? t(key) : 'Cancelled.'
+    case ERROR_KIND.NOT_RESUMABLE: return t ? t(key) : 'That session can no longer be resumed on the runtime.'
     default: return error.details ? (t ? t('errors.generic', { message: error.message, details: error.details }) : `${error.message} — ${error.details}`) : error.message
   }
 }
@@ -66,6 +70,7 @@ export function classifyError(error) {
   const text = `${message} ${details ?? ''}`
 
   if (SINGLE_WRITER.test(text)) return new AcpError(ERROR_KIND.SINGLE_WRITER, message, { code, details, cause: error })
+  if (code === -32602 && NOT_RESUMABLE.test(message)) return new AcpError(ERROR_KIND.NOT_RESUMABLE, message, { code, details, cause: error })
   if (error?.name === 'TimeoutError' || error?.name === 'AbortError') return new AcpError(ERROR_KIND.TIMEOUT, message, { code, details, cause: error })
   if (code === -32601) return new AcpError(ERROR_KIND.METHOD_NOT_FOUND, message, { code, details: details ?? error?.data?.method ?? null, cause: error })
   if (code === -32800) return new AcpError(ERROR_KIND.CANCELLED, message, { code, details, cause: error })

@@ -405,6 +405,32 @@ export async function run() {
       return { reply: last.slice(0, 40) }
     })
 
+    await step('a restored tab whose persisted session was deleted elsewhere (e.g. "Clear history" in another window) recovers as a FRESH session with a notice — never an error tab', async () => {
+      const id = controller.newSession()
+      await waitFor(() => controller.tabs.get(id)?.sessionId, { label: 'session', timeoutMs: 30_000 })
+      const stale = controller.tabs.get(id).sessionId
+      const cwd = controller.tabs.get(id).cwd
+      // The files vanish while this window's registry keeps the id — exactly what a cross-window clear leaves behind.
+      const { deletePersistedSession } = await import('../../src/session/persist.js')
+      const removed = deletePersistedSession({ cwd, sessionId: stale })
+      if ((await controller.acp.listSessions({})).some((s) => s.sessionId === stale)) throw new Error('session still listed after its files were deleted')
+      // A window reload with the stale registry entry: stop() keeps the tabs, start() resumes them.
+      await controller.stop()
+      await controller.start()
+      await waitFor(() => controller.runtime.state === RUNTIME_STATE.READY, { label: 'ready', timeoutMs: 90_000 })
+      await waitFor(() => controller.tabs.get(id)?.sessionId && controller.tabs.get(id).sessionId !== stale, { label: 'fresh session created', timeoutMs: 30_000 })
+      const tab = controller.tabs.get(id)
+      if (tab.status !== TAB_STATUS.IDLE || tab.error) throw new Error(`the tab must be idle without an error: ${tab.status} ${tab.error}`)
+      if (!/can no longer be resumed/.test(tab.notice ?? '')) throw new Error(`expected the recovery notice, got ${JSON.stringify(tab.notice)}`)
+      if (controller.index.has(stale) || controller.titles.has(stale)) throw new Error('the stale id is still in the index/titles')
+      if (controller.registry.tabs.get(id)?.sessionId !== tab.sessionId) throw new Error('registry still bound to the stale id')
+      // And the recovered tab simply works.
+      await controller.sendPrompt(id, '只回复 ok')
+      await waitFor(() => !controller.tabs.get(id).inFlight, { label: 'turn on the fresh session', timeoutMs: 120_000 })
+      if (controller.tabs.get(id).status !== TAB_STATUS.IDLE) throw new Error(`turn on the recovered tab failed: ${controller.tabs.get(id).error}`)
+      return { removed, stale: stale.slice(0, 8), fresh: tab.sessionId.slice(0, 8), notice: tab.notice.slice(0, 60) }
+    })
+
     // ───────────────────────── Phase 2: IDE integration ─────────────────────────
     const workspaceFs = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath
     const readme = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'README.md')

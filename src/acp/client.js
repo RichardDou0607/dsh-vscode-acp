@@ -91,10 +91,18 @@ export class AcpClient extends EventEmitter {
     return { sessionId: result.sessionId, configOptions: result.configOptions ?? [] }
   }
 
-  async listSessions({ cwd }) {
+  /** Persisted sessions (DSH pages them; every page is followed). Without `cwd` the whole store is listed. */
+  async listSessions({ cwd, maxPages = 50 } = {}) {
     this.#assertConnected()
-    const result = await this.#request(methods.agent.session.list, { cwd }, this.timeoutMs)
-    return result.sessions ?? []
+    const sessions = []
+    let cursor
+    for (let page = 0; page < maxPages; page++) {
+      const result = await this.#request(methods.agent.session.list, { ...(cwd ? { cwd } : {}), ...(cursor ? { cursor } : {}) }, this.timeoutMs)
+      sessions.push(...(result?.sessions ?? []))
+      cursor = result?.nextCursor
+      if (!cursor) break
+    }
+    return sessions
   }
 
   /**

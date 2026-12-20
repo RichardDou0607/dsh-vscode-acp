@@ -31,6 +31,17 @@ DSH allows one writer per session (`resume` fails with *already owned by an acti
 Close the session there, then resume it here. The session still appears in `session/list` while
 held, so the list alone cannot tell you.
 
+## "Invalid params: session is not resumable: <id>"
+
+The runtime has no persisted files for that session (`~/.dsh/sessions/…/<id>/` is gone) — typically
+because **Clear history** or `dshAcp.purgeHistoryOnStartup` ran in *another* window: it deletes every
+folder's session files but can only close the tabs of the window it ran in, so other windows' tab
+registries kept the id. Since 0.6.5 this never leaves an error tab: on the next startup (or when the
+entry is picked from history) the extension drops the stale id from the index, keeps the tab as a
+**fresh session** and shows "The previous session (<id>…) can no longer be resumed … A new session
+was created here". History entries whose files are gone are pruned from the picker automatically.
+If you still see the message on an older build, close that tab and open a new session.
+
 ## "Runtime output is polluted (N+ non-JSON lines on stdout were dropped)"
 
 Something the runtime loaded (a plugin, a deprecation warning) writes to stdout. The extension

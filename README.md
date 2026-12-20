@@ -45,7 +45,7 @@ npm run test:installed   # the packaged VSIX (unpacks *.vsix), real ~/.dsh, zh-C
 npm run package          # dsh-vscode-acp-<version>.vsix (local install only)
 ```
 
-Install the VSIX with `code --install-extension dsh-vscode-acp-0.6.4.vsix`, then open the **DSH**
+Install the VSIX with `code --install-extension dsh-vscode-acp-0.6.5.vsix`, then open the **DSH**
 view — it lives in the **Secondary Side Bar** on the right (top-right "DSH" icon). One compact
 header: the current session's title (click to switch or close open sessions), **+** for a new
 session and a **history** button listing every session across all folders; the model / reasoning
@@ -153,6 +153,9 @@ cards in the chat. Enable it (additive, reversible) with two commands — see
   model then rejects image prompts with the runtime's own "does not declare image input" error on the tab.
 - `acp` profile has the factory tool stack only (user plugins are not mounted — D-7).
 - Resumed sessions do not replay earlier messages; the transcript stays in `~/.dsh`.
+- A session whose files were deleted elsewhere (e.g. **Clear history** in another window) cannot be
+  resumed — the tab recovers as a fresh session with a notice instead of an error, and such entries
+  are pruned from the history picker.
 - Agent questions and changed-file notifications need the companion plugin (above); without it the
   composer hint says *questions unavailable* and no changed-files chip appears.
 - `/compact` also needs the companion plugin: ACP has no compact method, so the extension asks the
