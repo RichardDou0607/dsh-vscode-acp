@@ -142,7 +142,7 @@ tab = {
 
 item =
   | { kind: 'user',      id, text, attachments?: [{ path, lines: number | null, kind: 'file' | 'selection' | 'image' }] }  // markers under the bubble (Claude Code style); kind=image → path = file name, text may be '' (image-only message, no bubble)
-  | { kind: 'assistant', id, messageId, text, partial: boolean }   // partial = still streaming chunks with this messageId
+  | { kind: 'assistant', id, messageId, text, partial: boolean }   // partial = still streaming chunks with this messageId; rendered as markdown (webview/src/markdown.js: fenced code split here, math lifted into placeholders, the rest lexed by `marked` → headings, lists/tasks, tables, blockquotes, hr; `Markdown.jsx` maps the tree to vnodes, math via KaTeX MathML). Raw HTML is shown as text.
   | { kind: 'thought',   id, messageId, text, partial: boolean }
   | { kind: 'tool',      id, toolCallId, title, status: 'in_progress' | 'completed' | 'failed',
                         input: string | null,          // rawInput pretty-printed, may be long

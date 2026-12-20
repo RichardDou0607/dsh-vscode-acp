@@ -17,8 +17,6 @@ class ChatViewProvider {
     this.handle = null
   }
   resolveWebviewView(view) {
-    // The view became visible in this workspace at least once → never steal the spot again.
-    this.workspaceState.update('dshAcp.viewShown', true)
     this.view = view
     this.handle = this.controller.attachWebview(view.webview, this.extensionUri)
     view.onDidDispose(() => { this.handle?.dispose(); this.handle = null; this.view = null })
@@ -92,12 +90,16 @@ export async function activate(context) {
 
   // Activation is onStartupFinished (D-8: the IDE MCP port must be up before sessions resume).
   controller.start().then(() => (vscode.workspace.getConfiguration('dshAcp').get('purgeHistoryOnStartup') ? controller.purgeHistory() : null)).catch((error) => log.error(`start failed: ${error.message}`))
-  // First open of a workspace: make the DSH view the one shown in the Secondary Side Bar (otherwise a
-  // fresh window lands on whatever view was last visible there, e.g. Copilot). Once the user has seen
-  // it in this workspace we never steal the spot again; `dshAcp.focusOnStartup` disables this.
-  const VIEW_SHOWN_KEY = 'dshAcp.viewShown'
-  if (vscode.workspace.getConfiguration('dshAcp').get('focusOnStartup') && !context.workspaceState.get(VIEW_SHOWN_KEY)) {
-    setTimeout(() => vscode.commands.executeCommand('dshAcp.chat.focus').then(() => undefined, () => undefined), 1500)
+  // Opening a folder lands on the DSH chat in the Secondary Side Bar. A window restores whatever view was
+  // last visible there (e.g. Copilot), and other extensions may re-focus their own view late, so this
+  // is asserted on EVERY startup, not only the first one per workspace, and re-checked for a few seconds
+  // until our view is actually visible. `dshAcp.focusOnStartup` turns it off.
+  if (vscode.workspace.getConfiguration('dshAcp').get('focusOnStartup')) {
+    for (const delay of FOCUS_ATTEMPTS_MS) {
+      setTimeout(() => {
+        if (!chatView.view?.visible) vscode.commands.executeCommand('dshAcp.chat.focus').then(() => undefined, () => undefined)
+      }, delay)
+    }
   }
 
   // `context` is exported so the in-host smoke suite can simulate a host restart (deactivate → activate)
@@ -106,6 +108,8 @@ export async function activate(context) {
 }
 
 let activeController = null
+/** When to assert the DSH view after activation (ms); each attempt is skipped once the view is visible. */
+const FOCUS_ATTEMPTS_MS = [1500, 3000, 5000, 8000]
 
 /** Called by VS Code on "Restart Extension Host" / shutdown: stdin EOF lets dsh persist sessions. */
 export async function deactivate() {

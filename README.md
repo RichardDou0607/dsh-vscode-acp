@@ -45,7 +45,7 @@ npm run test:installed   # the packaged VSIX (unpacks *.vsix), real ~/.dsh, zh-C
 npm run package          # dsh-vscode-acp-<version>.vsix (local install only)
 ```
 
-Install the VSIX with `code --install-extension dsh-vscode-acp-0.6.3.vsix`, then open the **DSH**
+Install the VSIX with `code --install-extension dsh-vscode-acp-0.6.4.vsix`, then open the **DSH**
 view — it lives in the **Secondary Side Bar** on the right (top-right "DSH" icon). One compact
 header: the current session's title (click to switch or close open sessions), **+** for a new
 session and a **history** button listing every session across all folders; the model / reasoning
@@ -129,11 +129,17 @@ cards in the chat. Enable it (additive, reversible) with two commands — see
 | `dshAcp.traceProtocol` | `false` | Redacted ACP wire trace in the "DSH (ACP)" output channel; toggling takes effect immediately |
 | `dshAcp.uiLanguage` | `auto` | UI language for chat, banners, tree and quick picks: `auto` follows VS Code's display language (zh* → 简体中文), or force `en` / `zh-CN`; takes effect immediately |
 | `dshAcp.theme` | `auto` | Chat theme: `auto` follows the VS Code theme kind (dark = DSH black `#151517`, light = DSH white), or force `dark` / `light`. The header's sun/moon button writes this setting |
-| `dshAcp.focusOnStartup` | `true` | On the first open of a workspace, show the DSH chat in the Secondary Side Bar (a fresh window would otherwise land on whatever view was last visible there, e.g. Copilot); never steals the spot again once shown |
+| `dshAcp.focusOnStartup` | `true` | On every window startup, show the DSH chat in the Secondary Side Bar — a window restores whatever view was last visible there (e.g. Copilot) and some extensions re-focus theirs late, so the view is asserted again after 1.5 / 3 / 5 / 8 s until it is visible |
 | `dshAcp.purgeHistoryOnStartup` | `false` | One-time cleanup: on the next activation delete every session in the chat history (persisted files under `~/.dsh/sessions` included, open tabs closed), then reset itself to `false` |
 
 ## Known limits (by design, see PLAN.md §1.3)
 
+- Assistant markdown is rendered with `marked` + KaTeX (MathML output, no KaTeX stylesheet or fonts):
+  headings, ordered/unordered and task lists, GFM tables (aligned, scroll inside their own box when
+  wide), blockquotes, horizontal rules, inline code, links, clickable `path/to/file.ts:12` references,
+  and math — `$…$` / `\(…\)` inline, `$$…$$` / `\[…\]` display (a formula KaTeX cannot parse is shown
+  as its source). Raw HTML in a message is displayed as text, never injected; remote images are not
+  fetched (the alt text becomes a link).
 - No token-level streaming: messages/thoughts arrive as committed chunks; the UI shows a
   working indicator plus tool activity while waiting.
 - No elicitation (agent questions) through ACP; no plan/todo/title views.

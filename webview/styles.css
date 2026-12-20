@@ -496,7 +496,7 @@ a:hover {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 16px 16px 12px;
+  padding: 16px 20px 12px; /* a little air on both sides (feedback) */
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -538,9 +538,132 @@ a:hover {
 }
 
 .md-text {
-  white-space: pre-wrap;
+  white-space: normal; /* marked owns the structure now; hard breaks arrive as <br> */
   overflow-wrap: anywhere;
   font-size: 14px;
+}
+
+/* ---------- markdown blocks (headings, lists, tables, quotes, math) ---------- */
+
+.md-h {
+  margin: 4px 0 4px;
+  color: var(--dsw-label-primary);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.md-h1 { font-size: 18px; }
+.md-h2 { font-size: 16px; }
+.md-h3 { font-size: 15px; }
+.md-h4,
+.md-h5,
+.md-h6 { font-size: 14px; }
+
+.md-list {
+  margin: 4px 0;
+  padding-left: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.md-item {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.md-item[data-task='true'] {
+  list-style: none;
+  position: relative;
+  left: -14px;
+}
+
+.md-item[data-task='true'] > .md-text,
+.md-item[data-task='true'] > .md-list {
+  margin-left: 22px;
+}
+
+.md-checkbox {
+  float: left;
+  margin: 3px 0 0 -2px;
+  accent-color: var(--dsw-brand);
+}
+
+.md-table-wrap {
+  margin: 8px 0;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--dsw-border-l2);
+  border-radius: var(--dsw-radius-md);
+}
+
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.md-table th,
+.md-table td {
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--dsw-border-l2);
+}
+
+.md-table th {
+  background: var(--dsw-bg-layer-2);
+  color: var(--dsw-label-primary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.md-table td {
+  color: var(--dsw-label-primary);
+}
+
+.md-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.md-table [data-align='center'] {
+  text-align: center;
+}
+
+.md-table [data-align='right'] {
+  text-align: right;
+}
+
+.md-blockquote {
+  margin: 8px 0;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--dsw-border-l2);
+  color: var(--dsw-label-secondary);
+}
+
+.md-hr {
+  margin: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--dsw-border-l2);
+}
+
+/* math: KaTeX emits MathML only (no stylesheet, fonts or inline styles; CSP unchanged) */
+.math {
+  font-size: 1.05em;
+}
+
+.math-display {
+  display: block;
+  margin: 8px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-align: center;
+  font-size: 1.1em;
+}
+
+.math-fallback {
+  color: var(--dsw-label-secondary);
 }
 
 /* attachment markers under a user bubble: small, muted, one line each */
@@ -1044,7 +1167,7 @@ a:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 8px 16px 12px;
+  padding: 8px 20px 12px; /* matches the stream's side padding */
   border-top: 1px solid var(--dsw-hairline);
   background: transparent;
 }

@@ -223,6 +223,40 @@
     lastStopReason: null,
     notice: 'Session resumed. Earlier messages are not replayed by ACP.',
   }
+// A completed message that exercises the markdown renderer: heading, GFM table, lists/tasks, quote, math.
+const RICH_ITEM = {
+  kind: 'assistant',
+  id: 'a-rich',
+  messageId: 'm-rich',
+  partial: false,
+  text: [
+    '## Rendering check',
+    '',
+    'Inline math $a^2 + b^2 = c^2$ and a display one:',
+    '',
+    '$$',
+    '\\int_0^1 x^2\\,dx = \\frac{1}{3}',
+    '$$',
+    '',
+    '| File | Lines | Status |',
+    '|:-----|------:|:------:|',
+    '| `src/controller.js` | 915 | **done** |',
+    '| `webview/styles.css` | 1900 | wip |',
+    '',
+    '1. First',
+    '2. Second with $e = mc^2$',
+    '',
+    '- [x] shipped',
+    '- [ ] pending',
+    '',
+    '> Quoted *text* with a path: src/acp/client.js:12',
+    '',
+    '---',
+    '',
+    'After the rule.',
+  ].join('\n'),
+}
+STREAMING_TAB.items.splice(STREAMING_TAB.items.length - 1, 0, RICH_ITEM)
 
   /** Shared conversation for the question tab and the permission tab. */
   const SPIKE_ITEMS = [

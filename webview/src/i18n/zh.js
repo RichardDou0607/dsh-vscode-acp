@@ -103,6 +103,8 @@ export default {
   'message.openPath': '打开 {path}',
   'markdown.langText': '文本',
   'markdown.receiving': '接收中…',
+  'markdown.taskDone': '已完成',
+  'markdown.taskTodo': '待办',
   // thought / tool cards
   'thought.thinking': '思考中…',
   'thought.done': '思考',

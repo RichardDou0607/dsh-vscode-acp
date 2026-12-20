@@ -103,6 +103,8 @@ export default {
   'message.openPath': 'Open {path}',
   'markdown.langText': 'text',
   'markdown.receiving': 'receiving…',
+  'markdown.taskDone': 'done',
+  'markdown.taskTodo': 'to do',
   // thought / tool cards
   'thought.thinking': 'Thinking…',
   'thought.done': 'Thought',
