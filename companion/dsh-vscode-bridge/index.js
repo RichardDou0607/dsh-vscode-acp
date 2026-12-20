@@ -97,7 +97,7 @@ export function createClient({ url, token, log = stderrLog, reconnectMs = 1_500,
   let seq = 0
   /** @type {Map<string, { resolve: (answers: any) => void, reject: (error: Error) => void }>} */
   const pending = new Map()
-  const listeners = { answerResult: new Set(), welcome: new Set(), questionExpired: new Set() }
+  const listeners = { answerResult: new Set(), welcome: new Set(), questionExpired: new Set(), compact: new Set() }
 
   const connect = () => {
     if (stopped) return
@@ -121,7 +121,9 @@ export function createClient({ url, token, log = stderrLog, reconnectMs = 1_500,
         if (!p) return
         pending.delete(msg.requestId)
         p.resolve(msg.answers)
+        return
       }
+      if (msg.type === 'compact') { for (const fn of listeners.compact) fn(msg) }
     })
     socket.addEventListener('close', (event) => {
       const was = connected
@@ -157,6 +159,8 @@ export function createClient({ url, token, log = stderrLog, reconnectMs = 1_500,
       try { ws?.close(1000, 'plugin disposed') } catch {}
     },
     onWelcome(fn) { listeners.welcome.add(fn); return () => listeners.welcome.delete(fn) },
+    /** Register the handler for extension `compact` requests (`{ requestId, sessionId }`). */
+    onCompact(fn) { listeners.compact.add(fn); return () => listeners.compact.delete(fn) },
     /** Forward a question; resolves with `answers` ([{ id, selected, custom? }]) when the user answers. */
     ask({ requestId, sessionId, callId, questions, intent, timed }) {
       return new Promise((resolve, reject) => {
@@ -168,8 +172,38 @@ export function createClient({ url, token, log = stderrLog, reconnectMs = 1_500,
     /** Tell the extension a timed wait ended (the question stays answerable on the runtime). */
     expired(requestId, sessionId, reason) { return notify({ type: 'question-expired', requestId, sessionId, reason: reason ?? 'timeout' }) },
     changes(sessionId, seq, files) { return notify({ type: 'changes', sessionId, seq, files }) },
+    /** Report a compaction result (`ok` + `items/tokens` | `empty` | `code` + `message`). */
+    compacted(requestId, sessionId, result) { return notify({ type: 'compacted', requestId, sessionId, ...result }) },
     /** Resolve a pending ask locally (e.g. the runtime aborted the tool call). */
     settle(requestId, answers) { const p = pending.get(requestId); if (!p) return false; pending.delete(requestId); p.resolve(answers); return true },
+  }
+}
+
+// ───────────────────────────── /compact (pure seam, exported for tests) ─────────────────────────────
+
+/**
+ * One manual compaction for a session — the same seam the desktop's `/compact` command uses
+ * (`compaction.compactNow(agent, signal, sourceCommandId)`; no model turn is consumed).
+ * @param {{ agents?: { get(id: string): any }, compaction?: { compactNow(agent: any, signal: AbortSignal, sourceCommandId: string): Promise<any> } }} services
+ * @param {string} sessionId
+ * @param {AbortSignal} [signal]
+ * @param {string} [sourceCommandId]
+ * @returns {Promise<{ ok: true, empty?: boolean, items?: number, tokens?: number } | { ok: false, code: string, message: string }>}
+ */
+export async function runCompact({ agents, compaction } = {}, sessionId, signal, sourceCommandId = 'dsh-vscode-acp:compact') {
+  if (!agents || typeof agents.get !== 'function') return { ok: false, code: 'unavailable', message: 'The agents service is not composed in this profile.' }
+  const agent = agents?.get?.(sessionId)
+  if (!agent) return { ok: false, code: 'no-agent', message: `No agent owns session ${String(sessionId).slice(0, 8)} in this process.` }
+  if (typeof compaction?.compactNow !== 'function') return { ok: false, code: 'unavailable', message: 'Compaction is not composed in this profile.' }
+  try {
+    const result = await compaction.compactNow(agent, signal, sourceCommandId)
+    if (result === null || result === undefined) return { ok: true, empty: true }
+    return { ok: true, items: Array.isArray(result.shadowedSeqs) ? result.shadowedSeqs.length : 0, tokens: Number(result.shadowedTokenCount ?? 0) }
+  } catch (error) {
+    if (signal?.aborted) return { ok: false, code: 'cancelled', message: 'Compaction cancelled.' }
+    // ManualCompactionError carries a stable code (busy · changed · summary · commit · persistence · cancelled).
+    if (error && typeof error.code === 'string') return { ok: false, code: error.code, message: String(error.message ?? error) }
+    throw error
   }
 }
 
@@ -191,13 +225,33 @@ export function apply(ctx, rawConfig = {}) {
     return () => client.stop()
   }, 'vscode-bridge: extension socket')
 
-  const userQuestions = typeof ctx.get === 'function' ? ctx.get('userQuestions') : ctx.userQuestions
-  const workspaceChanges = typeof ctx.get === 'function' ? ctx.get('workspaceChanges') : ctx.workspaceChanges
+  const service = (name) => (typeof ctx.get === 'function' ? ctx.get(name) : ctx[name])
+  const userQuestions = service('userQuestions')
+  const workspaceChanges = service('workspaceChanges')
   const debug = Boolean(process.env.DSH_VSCODE_BRIDGE_DEBUG)
   const debugLog = (...a) => { if (debug) process.stderr.write(`[vscode-bridge:debug] ${a.join(' ')}\n`) }
   debugLog(`user-questions answerer ${userQuestions ? 'ready' : 'unavailable (service not composed)'}; workspace-changes ${workspaceChanges ? 'ready' : `unavailable (keys: ${Object.keys(workspaceChanges ?? {}).join(',') || 'none'})`}`)
   log.info(`user-questions answerer ${userQuestions ? 'ready' : 'unavailable (service not composed)'}; workspace-changes ${workspaceChanges ? 'ready' : 'unavailable (recorder not composed)'}`)
+  // `agents` / `compaction` are resolved per request: they may register after this plugin applies.
+  log.info(`compact ${service('agents') && service('compaction') ? 'ready' : 'ready (services resolve per request)'}`)
   let seq = 0
+
+  // ── /compact: the extension asks, we run the runtime's compaction seam for that session ──
+  client.onCompact(async (msg) => {
+    const requestId = msg?.requestId ?? `c-${++seq}`
+    const sessionId = msg?.sessionId ?? null
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), Number(rawConfig.compactTimeoutMs ?? 120_000))
+    timer.unref?.()
+    try {
+      const result = await runCompact({ agents: service('agents'), compaction: service('compaction') }, sessionId, controller.signal)
+      log.info(`compact ${requestId} session ${String(sessionId).slice(0, 8)} → ${result.ok ? (result.empty ? 'nothing to compact' : `${result.items} item(s), ~${result.tokens} tokens`) : result.code}`)
+      client.compacted(requestId, sessionId, result)
+    } catch (error) {
+      log.warn?.(`compact ${requestId} failed: ${error.message}`)
+      client.compacted(requestId, sessionId, { ok: false, code: 'internal', message: String(error.message ?? error) })
+    } finally { clearTimeout(timer) }
+  })
 
   ctx.on('user-questions/request', async (request, next) => {
     // Every agent in this process belongs to the extension; when it is not connected, behave like plain acp.

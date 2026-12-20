@@ -180,6 +180,9 @@ export default function App({ vscode, subscribe }) {
       case '/effort':
         applyConfig('reasoning_effort', slash.arg)
         return
+      case '/compact':
+        post({ type: FROM_WEBVIEW.COMPACT, tabId })
+        return
       default:
         return
     }

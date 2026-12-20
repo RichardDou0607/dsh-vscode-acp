@@ -21,6 +21,8 @@ export const FROM_WEBVIEW = Object.freeze({
   SET_PERMISSION_MODE: 'setPermissionMode',
   /** ➕ → "添加文件…": the host opens a workspace file dialog and answers with `pickedFiles`. */
   PICK_FILES: 'pickFiles',
+  /** `/compact`: condense the session's older history now (through the companion; ACP has no compact method). */
+  COMPACT: 'compact',
   DELETE_SESSION: 'deleteSession',
   DELETE_ALL_SESSIONS: 'deleteAllSessions',
 })
@@ -70,9 +72,13 @@ export const BRIDGE = Object.freeze({
   QUESTION: 'question',
   QUESTION_EXPIRED: 'question-expired',
   CHANGES: 'changes',
+  /** companion → extension: the result of a `compact` request (`ManualCompactionError.code` on failure). */
+  COMPACTED: 'compacted',
   /** extension → companion */
   WELCOME: 'welcome',
   ANSWER: 'answer',
+  /** extension → companion: run `compaction.compactNow` for a session and answer with `compacted`. */
+  COMPACT: 'compact',
   /** Environment the extension hands to the runtime so the companion can dial back. */
   ENV_URL: 'DSH_VSCODE_BRIDGE_URL',
   ENV_TOKEN: 'DSH_VSCODE_BRIDGE_TOKEN',
@@ -106,5 +112,6 @@ export const SLASH_COMMANDS = Object.freeze([
   { name: '/close', about: 'Close the current session' },
   { name: '/model', about: 'Switch model' },
   { name: '/effort', about: 'Switch reasoning effort' },
+  { name: '/compact', about: 'Compact older conversation history (needs the companion plugin)' },
   { name: '/cancel', about: 'Stop the current turn' },
 ])

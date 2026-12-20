@@ -45,21 +45,27 @@ npm run test:installed   # the packaged VSIX (unpacks *.vsix), real ~/.dsh, zh-C
 npm run package          # dsh-vscode-acp-<version>.vsix (local install only)
 ```
 
-Install the VSIX with `code --install-extension dsh-vscode-acp-0.6.2.vsix`, then open the **DSH**
+Install the VSIX with `code --install-extension dsh-vscode-acp-0.6.3.vsix`, then open the **DSH**
 view — it lives in the **Secondary Side Bar** on the right (top-right "DSH" icon). One compact
 header: the current session's title (click to switch or close open sessions), **+** for a new
-session and a **history** button listing every session across all folders; model / reasoning
-pickers are usable the moment a session is created (a cached model list shows instantly while the
+session and a **history** button listing every session across all folders; the model / reasoning
+menu is usable the moment a session is created (a cached model list shows instantly while the
 runtime connects, and a model chosen before the session exists is applied as soon as it does). The
 composer is Claude Code shaped: one rounded box with the text on top and, inside it at the bottom, the
-control bar `➕ | model · effort pill | 📎 chips … ⚡ permissions ▾ | ↑` — the 32 px rounded-square
+control bar `➕ | model effort pill | 📎 chips … ⚡ mode chip | ↑` — the 32 px rounded-square
 brand-filled **send** button at the right edge (a **stop** square while the agent works; Enter sends,
 Shift+Enter is a newline, no hint line). **The bar never wraps**: a long model name is ellipsized, and
 attachment chips beyond what fits fold into a `+N` chip (with a count badge on ➕) that opens the list.
 The view is a **limit stop**: it never scrolls sideways and nothing ever paints outside the box. As the
 side bar gets narrower the bar compacts in tiers (pill 200 → 140 → 110 px, the permission chip drops its
 label and becomes a bolt-only control, the `+N` chip gives way to the ➕ badge) — the bar stays one line
-down to a 200 px view. `➕` attaches the
+down to a 200 px view. **No native popups**: the pill is one control (after Claude Code's "Switch model
+or effort") — its menu lists the models (grouped by provider) and, below a divider, the effort section
+(a header that cycles the level on click plus a chip row to pick one); the `⚡` chip opens the same kind
+of menu for the permission modes, and **Shift+Tab** in the message box cycles them. Nothing draws a
+focus ring. **`/compact`** condenses the older history on demand (through the companion plugin, see
+below; the tab reports how many items were compacted). `/model` and `/effort` open the model menu.
+`➕` attaches the
 **current file** (the file VS Code restored on startup is already there as a 📎 chip — × keeps it out of
 that session), **adds files** (multi-select from the workspace; small text files are inlined as
 `<ide_opened_file>` blocks, larger or binary ones travel by path; ≤ 20 per message) or **adds images**
@@ -143,6 +149,8 @@ cards in the chat. Enable it (additive, reversible) with two commands — see
 - Resumed sessions do not replay earlier messages; the transcript stays in `~/.dsh`.
 - Agent questions and changed-file notifications need the companion plugin (above); without it the
   composer hint says *questions unavailable* and no changed-files chip appears.
+- `/compact` also needs the companion plugin: ACP has no compact method, so the extension asks the
+  plugin to run the runtime's own compaction seam. Without it the command is refused with a toast.
 - DSH's MCP tool calls time out after 60 s, hence the `DIFF_PENDING` / `getDiffResult` dance for
   slow reviews; asking the runtime to wait longer is an upstream (Phase 4-A) item.
 - The agent decides whether to use `openDiff` (the tool description steers it); DSH's own file

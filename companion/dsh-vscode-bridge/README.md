@@ -1,5 +1,12 @@
 # dsh-vscode-bridge — companion plugin for DSH for VS Code
 
+**Also carries `/compact`.** ACP has no compact method and DSH ships `/compact` as a runtime command
+that needs a client-side command adapter (the desktop has one, a chat webview does not). When the
+extension posts `compact { requestId, sessionId }` the plugin looks the session's agent up
+(`agents.get`) and runs `compaction.compactNow(agent, signal, 'dsh-vscode-acp:compact')` — the same seam
+the desktop command uses, no model turn consumed — and answers `compacted` with the item/token counts,
+`empty`, or the `ManualCompactionError` code so the host can localize it. Inert without the bridge.
+
 A [DSH](https://github.com/deepseek-ai/deepseek-harness) plugin bundle that gives the
 **ACP profile** the one thing it lacks for an IDE client: a way for the agent to **ask the user
 a question** and wait for the answer.

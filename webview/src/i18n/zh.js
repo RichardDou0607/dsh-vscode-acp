@@ -38,6 +38,11 @@ export default {
   'app.configUnknown': '未知的{name}“{value}”——请在下方选择。',
   'config.model': '模型',
   'config.effort': '推理强度',
+  // 模型 · 思考程度菜单（一个控件，复刻 Claude Code 的 "Switch model or effort"）
+  'model.switchTitle': '切换模型或思考程度',
+  'model.hint': '先选模型，再选思考程度——两者即刻生效',
+  'model.none': '模型',
+  'effort.cycleTip': '点击循环切换思考程度，或在下方直接选择',
   // pickers (cached / pending states)
   'picker.cached': '来自上次会话的列表，连接后自动刷新',
   'picker.pending': '等待会话就绪后应用',
@@ -91,6 +96,7 @@ export default {
   'permission.askTip': '每次沙箱提权都弹出审批卡片',
   'permission.allowSameKindTip': '允许某工具一次后，本会话内同类工具自动放行',
   'permission.autoTip': '全部自动放行、不再询问——会常驻警告横幅',
+  'permission.hint': '在输入框按 Shift+Tab 可循环切换',
   'usage.label': '上下文用量',
   'usage.title': '上下文用量 {percent}（{used} / {size}）',
   // messages / markdown

@@ -23,6 +23,7 @@ via `acquireVsCodeApi()` once. `dev.html` runs without VS Code and installs a mo
 | `closeSession` | `{ tabId }` | close the tab (and the server-side session) |
 | `setActiveTab` | `{ tabId }` | user switched tab inside the webview |
 | `setConfig` | `{ tabId, configId, value }` | `model` / `reasoning_effort` |
+| `compact` | `{ tabId }` | `/compact`: the host asks the companion to run the runtime's compaction seam for this session (ACP has no compact method); refused with a toast without a connected companion, without a session, or mid-turn. The outcome lands on the tab as a `notice` (`tab.compacting` → `tab.compacted` / `tab.compactEmpty` / `tab.compactFailed.<code>` / `tab.compactTimeout`). |
 | `openFile` | `{ path, line? }` | user clicked a file path in a message |
 | `refreshSessions` | — | re-run `session/list` |
 | `bannerAction` | `{ id }` | a runtime-banner button was clicked; `id` is a `BANNER_ACTION` (`install` / `npx` / `reconnect` / `logs`) |
@@ -34,9 +35,12 @@ via `acquireVsCodeApi()` once. `dev.html` runs without VS Code and installs a mo
 | `deleteSession` | `{ sessionId }` | history row trash: host closes the tab (if open), `session/close`, removes title/index entry and the persisted directory under `DSH_HOME/sessions/<encoded cwd>/<sessionId>/`; answers with `snapshot` + `sessions` |
 | `deleteAllSessions` | `{}` | "清空历史": the same for every session in the index; answers with `snapshot` + `sessions` (empty history) |
 
-Slash commands (`/new`, `/resume`, `/close`, `/model`, `/effort`, `/cancel`) are
+Slash commands (`/new`, `/resume`, `/close`, `/model`, `/effort`, `/compact`, `/cancel`) are
 parsed **inside the webview** and mapped onto the messages above; the host never
 sees slash text.
+
+`/model` and `/effort` open the same composer menu (`UI.REQUEST_PICKER` with the config id; `/effort`
+focuses the effort header).
 
 ## Host → webview
 
@@ -67,9 +71,8 @@ strip: tabs never render as chips. The composer carries no "resume" button; the 
 only contributes stop / logs / reconnect.
 
 The composer (feedback 2026-12-19, second round) is Claude Code shaped: `[toolbar: usage · changed-files
-chip · runtime chip · bridge dot · model ▾ · effort ▾ · permissions ▾]`, then `[attachment chips: 📎
-current file · ⧉ selection · 📄 picked files · image thumbnails]`, then one rounded box whose bottom bar
-is `➕ | model · effort pill | 📎 chips … ⚡ permissions ▾ | ↑` — the right button is a 32 px rounded-square
+chip · runtime chip · bridge dot]`, then one rounded box whose bottom bar
+is `➕ | model effort pill | 📎 chips … ⚡ mode chip | ↑` — the right button is a 32 px rounded-square
 brand-filled **send** (arrow) that becomes a **stop** (square) while the turn runs. **No hint line**: the
 "Enter to send" text is gone; the companion state is a tooltip-only dot. `➕` opens a menu above the box:
 the attachment list (every chip with its own ×), *attach current file* (disabled while attached / no
@@ -77,13 +80,28 @@ editor), *add files…* and *add image…* (file picker; paste and drop work too
 `settings.imagePrompts` is false the image item stays visible but its caption says the runtime does not
 accept images.
 
-**The bar never wraps, and the view is a limit stop** (feedback, third round). The pill shrinks with
-ellipsized selects; the attachment viewport renders only the chips that fit (measured from a hidden row
+**No native `<select>` anywhere** (feedback, fifth round — "redesign the menu, not the macOS popup"). All
+three composer menus are redrawn listboxes (`Menu.jsx`: header · rows with label/description/check ·
+divider) floating above the box, one open at a time (`data-menu` names them for outside-pointer
+dismissal; Escape closes; nothing draws a focus ring):
+
+- **Model · effort — one control** (after Claude Code's "Switch model or effort"): a pill `button
+  role=combobox` showing the model name with the effort right behind it. Its listbox holds the model
+  rows grouped by provider (description, check on the current one; picking one applies it and closes
+  the menu), a divider, then the effort section: a header that cycles the level on click and a chip
+  row to pick one directly (picks keep the menu open). `state` ('live' | 'cached' | 'pending') is the
+  pill's dot.
+- **Mode**: the `⚡ <mode>` chip opens a right-aligned listbox of the three permission modes
+  (label · description · check); **Shift+Tab** in the textarea cycles them.
+- **➕**: the attachment menu above.
+
+**The bar never wraps, and the view is a limit stop** (feedback, third round). The pill shrinks with an
+ellipsized model name; the attachment viewport renders only the chips that fit (measured from a hidden row
 that always holds every chip) and folds the rest into a `+N` chip that opens the menu; ➕ carries a badge
 with the hidden count. The view never scrolls sideways and nothing paints outside the box: `body` is
 `overflow: hidden`, `.app` has no min-width, and the box (a `container-type: inline-size`) compacts in
-tiers — ≤ 380 px pill ≤ 140 / permission select ≤ 80; ≤ 300 px pill ≤ 110 / select ≤ 56; ≤ 240 px the
-permission chip is bolt-only (the select is an invisible full-chip hit target) — and the `+N` chip is
+tiers — ≤ 380 px pill ≤ 140 / mode label ≤ 80; ≤ 300 px pill ≤ 110 / label ≤ 56; ≤ 240 px the
+mode chip is bolt-only — and the `+N` chip is
 dropped when it no longer fits (the badge carries the count). Verified down to a 200 px view.
 
 ## Shapes
@@ -161,6 +179,11 @@ Intent answers follow DSH's own contract: `intent.approve` / `intent.reject` and
 remember variant instead of the plain action label (no extra wire field).
 
 runtime.bridge = 'unavailable' | 'disconnected' | 'connected'   // companion plugin reachability (questions/changes)
+// Companion ⇄ extension frames (src/bridge/server.js, companion/dsh-vscode-bridge): companion → extension
+// `hello` · `question` · `question-expired` · `changes` · `compacted`; extension → companion `welcome` · `answer`
+// · `compact { requestId, sessionId }`. `compacted` answers a compact with `ok` + (`items`,`tokens` | `empty`) or
+// `ok:false` + `code` (`busy|cancelled|changed|summary|commit|persistence` from ManualCompactionError, or
+// `no-agent|unavailable|internal` from the plugin) + `message`; the host localizes known codes.
 
 // Visual language: DSH desktop tokens (docs/dsh-theme-tokens.json), light + dark. Effective theme =
 // settings.theme when it is 'dark'/'light', else body[data-vscode-theme-kind] (VS Code). The webview

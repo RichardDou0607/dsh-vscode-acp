@@ -32,12 +32,13 @@ function rawClient(url) {
 async function fixture() {
   const log = quiet()
   const mcp = await startIdeMcpServer({ port: 0, token: 'tok-1', tools: [], log })
-  const received = { questions: [], expired: [], changes: [], connections: 0, disconnections: 0 }
+  const received = { questions: [], expired: [], changes: [], compacted: [], connections: 0, disconnections: 0 }
   const bridge = attachBridgeServer(mcp.server, {
     token: 'tok-1', log,
     onQuestion: (m) => received.questions.push(m),
     onQuestionExpired: (m) => received.expired.push(m),
     onChanges: (m) => received.changes.push(m),
+    onCompacted: (m) => received.compacted.push(m),
     onConnection: () => { received.connections += 1 },
     onDisconnect: () => { received.disconnections += 1 },
   })
@@ -231,3 +232,68 @@ test('companion apply(): files written during a turn are forwarded as changes at
     await f.close()
   }
 })
+
+test('bridge server: compact(requestId, sessionId) reaches the companion and compacted is routed back to the controller', async () => {
+  const f = await fixture()
+  try {
+    const c = rawClient(f.bridge.url)
+    await c.opened
+    c.ws.send(JSON.stringify({ type: BRIDGE.HELLO, token: 'tok-1' }))
+    await c.next(BRIDGE.WELCOME)
+    assert.equal(f.bridge.compact('c-1', 'sess-9'), 1, 'one connected companion received it')
+    assert.deepEqual(await c.next(BRIDGE.COMPACT), { type: BRIDGE.COMPACT, requestId: 'c-1', sessionId: 'sess-9' })
+    c.ws.send(JSON.stringify({ type: BRIDGE.COMPACTED, requestId: 'c-1', sessionId: 'sess-9', ok: true, items: 3, tokens: 1200 }))
+    await waitFor(() => f.received.compacted.length === 1)
+    assert.deepEqual(f.received.compacted[0], { type: BRIDGE.COMPACTED, requestId: 'c-1', sessionId: 'sess-9', ok: true, items: 3, tokens: 1200 })
+    c.ws.close(1000)
+    await waitFor(() => !f.bridge.connected)
+    assert.equal(f.bridge.compact('c-2', 'sess-9'), 0, 'nobody connected → 0')
+  } finally { await f.close() }
+})
+
+test('companion apply(): a compact request runs compaction.compactNow for the session’s agent and reports items/tokens, the empty case, and ManualCompactionError codes', async () => {
+  const f = await fixture()
+  const prevUrl = process.env.DSH_VSCODE_BRIDGE_URL, prevToken = process.env.DSH_VSCODE_BRIDGE_TOKEN
+  process.env.DSH_VSCODE_BRIDGE_URL = f.bridge.url
+  process.env.DSH_VSCODE_BRIDGE_TOKEN = 'tok-1'
+  const calls = []
+  const ctx = fakeCtx({
+    agents: { get: (id) => (id === 'sess-1' ? { id: 'agent-1' } : id === 'sess-busy' ? { id: 'agent-busy' } : id === 'sess-empty' ? { id: 'agent-empty' } : null) },
+    compaction: {
+      compactNow: async (agent, signal, sourceCommandId) => {
+        calls.push({ agent: agent.id, sourceCommandId })
+        if (agent.id === 'agent-busy') throw Object.assign(new Error('busy'), { code: 'busy' })
+        if (agent.id === 'agent-empty') return null
+        return { shadowedSeqs: [1, 2, 3], shadowedTokenCount: 1200 }
+      },
+    },
+  })
+  try {
+    apply(ctx, {})
+    await waitFor(() => f.bridge.connected, 5_000, 'plugin connected')
+    f.bridge.compact('c-1', 'sess-1')
+    f.bridge.compact('c-2', 'sess-busy')
+    f.bridge.compact('c-3', 'sess-empty')
+    f.bridge.compact('c-4', 'sess-unknown')
+    await waitFor(() => f.received.compacted.length === 4)
+    const byId = Object.fromEntries(f.received.compacted.map((m) => [m.requestId, m]))
+    assert.deepEqual(pick(byId['c-1'], ['type', 'requestId', 'sessionId', 'ok', 'items', 'tokens']), { type: BRIDGE.COMPACTED, requestId: 'c-1', sessionId: 'sess-1', ok: true, items: 3, tokens: 1200 })
+    assert.equal(byId['c-2'].ok, false)
+    assert.equal(byId['c-2'].code, 'busy', 'ManualCompactionError codes travel unchanged so the host can localize them')
+    assert.equal(byId['c-3'].ok, true)
+    assert.equal(byId['c-3'].empty, true, 'compactNow() → null means nothing to compact')
+    assert.equal(byId['c-4'].ok, false)
+    assert.equal(byId['c-4'].code, 'no-agent')
+    assert.deepEqual(calls.map((c) => c.agent), ['agent-1', 'agent-busy', 'agent-empty'], 'the seam is only called for sessions with an agent')
+    assert.equal(calls[0].sourceCommandId, 'dsh-vscode-acp:compact')
+  } finally {
+    process.env.DSH_VSCODE_BRIDGE_URL = prevUrl; process.env.DSH_VSCODE_BRIDGE_TOKEN = prevToken
+    if (prevUrl === undefined) delete process.env.DSH_VSCODE_BRIDGE_URL
+    if (prevToken === undefined) delete process.env.DSH_VSCODE_BRIDGE_TOKEN
+    await f.close()
+  }
+})
+
+function pick(object, keys) {
+  return Object.fromEntries(keys.map((k) => [k, object[k]]))
+}

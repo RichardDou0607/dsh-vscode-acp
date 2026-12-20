@@ -385,6 +385,11 @@
   // `dev.html#tab=tab-1` starts on another tab (tab-1 = streaming, no sticky card → clean composer audits).
   const initialTab = new URLSearchParams(location.hash.replace(/^#/, '')).get('tab')
   let activeTabId = tabs.some((t) => t.tabId === initialTab) ? initialTab : 'tab-2'
+  // `dev.html#menu=model|mode` opens a composer menu once the snapshot has rendered (screenshots / audits cannot click).
+  const initialMenu = new URLSearchParams(location.hash.replace(/^#/, '')).get('menu')
+  if (initialMenu === 'model' || initialMenu === 'mode') {
+    setTimeout(() => document.querySelector(initialMenu === 'model' ? '.model-pill' : '.perm-chip')?.click(), 150)
+  }
   const BRIDGE_STATES = ['connected', 'disconnected', 'unavailable']
   let runtime = { state: 'ready', attempt: 0, version: '0.3.0-rc.4', source: 'desktop', banner: null, bridge: 'connected' }
   // Global history (every folder the extension has seen): folder = basename(cwd); updatedAt = ms epoch (null = unknown).
@@ -505,6 +510,13 @@
         ]
         record('⚙', { type: 'pickFiles', tabId: msg.tabId })
         setTimeout(() => send({ type: 'pickedFiles', tabId: msg.tabId, paths }), 150)
+        break
+      }
+      case 'compact': {
+        // Host → companion → runtime compaction seam; the outcome lands on the tab as a notice.
+        patchTab(msg.tabId, (t) => ({ ...t, notice: 'Compacting older history…' }))
+        record('⚙', { type: 'compact', tabId: msg.tabId })
+        setTimeout(() => patchTab(msg.tabId, (t) => (t.notice === 'Compacting older history…' ? { ...t, notice: 'Compacted 12 history items (~3,400 tokens).' } : t)), 700)
         break
       }
       case 'setPermissionMode': {

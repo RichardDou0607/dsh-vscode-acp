@@ -4,8 +4,8 @@ import { matchCommands, parseSlash } from '../slash.js'
 import { resolvePickers } from '../pickers.js'
 import { useT } from '../i18n/index.js'
 import UsageBar from './UsageBar.jsx'
-import Picker from './Picker.jsx'
-import PermissionPicker from './PermissionPicker.jsx'
+import ModelMenu from './ModelMenu.jsx'
+import PermissionMenu, { nextPermissionMode } from './PermissionMenu.jsx'
 
 /** Tooltip line prefix per `changedFiles[].kind` (glyph + localized verb). */
 const CHANGE_KIND_KEY = { added: 'changes.added', modified: 'changes.modified', deleted: 'changes.deleted' }
@@ -65,7 +65,10 @@ export default function Composer({
   const [dismissedFor, setDismissedFor] = useState(null)
   // A choice made before the session exists is shown at once; cleared once the host echoes it.
   const [optimistic, setOptimistic] = useState({})
-  const [menuOpen, setMenuOpen] = useState(false)
+  /** Which composer menu is open: 'attach' (➕) | 'model' (pill, /model, /effort) | 'mode' (⚡) | null. One at a time. */
+  const [menu, setMenu] = useState(null)
+  const menuOpen = menu === 'attach'
+  const closeMenu = () => setMenu(null)
   const [dragging, setDragging] = useState(false)
   const fileInput = useRef(null)
   const viewport = useRef(null)
@@ -88,15 +91,16 @@ export default function Composer({
     else if (echoed.length) setOptimistic(Object.fromEntries(Object.entries(optimistic).filter(([id]) => !(id in tab.pendingConfig))))
   }, [tab?.pendingConfig])
 
-  // The ➕ menu closes on any pointer outside it or on Escape (the textarea's own Escape only
-  // dismisses the slash menu; both can be open at once, so this listener lives on the document).
+  // The open menu closes on any pointer outside it (trigger + panel carry the same data-menu) or on
+  // Escape (the textarea's own Escape only dismisses the slash menu; both can be open at once, so
+  // this listener lives on the document).
   useEffect(() => {
-    if (!menuOpen) return
+    if (!menu) return
     const onDown = (e) => {
-      if (!e.target?.closest?.('.composer-add') && !e.target?.closest?.('.attach-menu')) setMenuOpen(false)
+      if (!e.target?.closest?.(`[data-menu="${menu}"]`)) setMenu(null)
     }
     const onKey = (e) => {
-      if (e.key === 'Escape') setMenuOpen(false)
+      if (e.key === 'Escape') setMenu(null)
     }
     document.addEventListener('pointerdown', onDown)
     document.addEventListener('keydown', onKey)
@@ -104,7 +108,7 @@ export default function Composer({
       document.removeEventListener('pointerdown', onDown)
       document.removeEventListener('keydown', onKey)
     }
-  }, [menuOpen])
+  }, [menu])
 
   const commands = disabled || dismissedFor === draft ? [] : matchCommands(draft)
   const index = Math.min(slashIndex, Math.max(0, commands.length - 1))
@@ -125,6 +129,14 @@ export default function Composer({
 
   const onKeyDown = (e) => {
     if (e.isComposing || e.keyCode === 229) return // an IME confirmation must not send
+    // Shift+Tab cycles the permission mode (Claude Code's message-box shortcut); Tab alone keeps its
+    // slash-completion meaning and never moves focus out of the composer while a menu is open.
+    if (e.key === 'Tab' && e.shiftKey && settings && !commands.length) {
+      e.preventDefault()
+      onSetPermissionMode(nextPermissionMode(settings.permissionMode))
+      return
+    }
+    if (e.key === 'Tab' && menu) e.preventDefault()
     if (commands.length > 0) {
       if (e.key === 'ArrowDown') {
         e.preventDefault()
@@ -296,7 +308,6 @@ export default function Composer({
   // While the pickers can only show a skeleton, the host's notice ("正在连接运行时以加载模型列表…") sits here.
   const note = pickers.waiting ? tab?.notice ?? null : null
   const pillStatus = pickers.model?.state === 'pending' ? 'pending' : pickers.model?.state === 'cached' ? 'cached' : 'live'
-  const pillTitle = pillStatus === 'pending' ? t('picker.pending') : pillStatus === 'cached' ? t('picker.cached') : null
 
   // ── chip overflow: a hidden measuring row always holds EVERY chip, so widths are known up front;
   // the visible viewport then renders only what fits (never wraps) and folds the rest into "+N" ──
@@ -398,7 +409,7 @@ export default function Composer({
           </div>
         )}
         {menuOpen && (
-          <div class="attach-menu" role="menu" aria-label={t('attach.menuTitle')}>
+          <div class="attach-menu" role="menu" aria-label={t('attach.menuTitle')} data-menu="attach">
             {attachments.length > 0 && (
               <>
                 <div class="attach-menu-heading" role="presentation">{t('attach.attachedList', { n: attachments.length })}</div>
@@ -416,21 +427,21 @@ export default function Composer({
                 <div class="attach-menu-sep" role="separator" />
               </>
             )}
-            <button class="attach-item" role="menuitem" data-action="attach-file" disabled={fileItem.disabled} onClick={() => { onSetAttach(true); setMenuOpen(false) }}>
+            <button class="attach-item" role="menuitem" data-action="attach-file" disabled={fileItem.disabled} onClick={() => { onSetAttach(true); closeMenu() }}>
               <span class="attach-item-icon" aria-hidden="true">📎</span>
               <span class="attach-item-text">
                 <span class="attach-item-label">{fileItem.label}</span>
                 <span class="attach-item-about">{fileItem.about}</span>
               </span>
             </button>
-            <button class="attach-item" role="menuitem" data-action="pick-files" onClick={() => { setMenuOpen(false); onPickFiles() }}>
+            <button class="attach-item" role="menuitem" data-action="pick-files" onClick={() => { closeMenu(); onPickFiles() }}>
               <span class="attach-item-icon" aria-hidden="true">📄</span>
               <span class="attach-item-text">
                 <span class="attach-item-label">{t('attach.addFiles')}</span>
                 <span class="attach-item-about">{t('attach.filesAbout')}</span>
               </span>
             </button>
-            <button class="attach-item" role="menuitem" data-action="attach-image" data-available={imagePrompts ? 'true' : 'false'} onClick={() => { setMenuOpen(false); fileInput.current?.click() }}>
+            <button class="attach-item" role="menuitem" data-action="attach-image" data-available={imagePrompts ? 'true' : 'false'} onClick={() => { closeMenu(); fileInput.current?.click() }}>
               <span class="attach-item-icon" aria-hidden="true">🖼</span>
               <span class="attach-item-text">
                 <span class="attach-item-label">{t('attach.image')}</span>
@@ -476,13 +487,14 @@ export default function Composer({
             <button
               class="composer-add"
               data-action="attach-menu"
+              data-menu="attach"
               data-badge={hiddenCount > 0 ? String(hiddenCount) : undefined}
               title={t('attach.menuTitle')}
               aria-label={t('attach.menuTitle')}
               aria-haspopup="menu"
               aria-expanded={menuOpen ? 'true' : 'false'}
               disabled={disabled}
-              onClick={() => setMenuOpen((v) => !v)}
+              onClick={() => setMenu((m) => (m === 'attach' ? null : 'attach'))}
             >
               <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
                 <path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" />
@@ -494,18 +506,26 @@ export default function Composer({
                 <span class="skeleton-bar" aria-hidden="true" />
               </span>
             ) : pickers.model ? (
-              <span class="model-pill" data-state={pillStatus} title={pillTitle ?? t('config.model')}>
-                <Picker hideLabel option={pickers.model.option} list={pickers.model.list} value={pickers.model.value} state={pickers.model.state} onPick={(v) => pick('model', v)} openNonce={pickerRequest?.configId === 'model' ? pickerRequest.nonce : 0} />
-                {pickers.effort && <span class="pill-sep" aria-hidden="true">·</span>}
-                {pickers.effort && <Picker hideLabel option={pickers.effort.option} list={pickers.effort.list} value={pickers.effort.value} state={pickers.effort.state} onPick={(v) => pick('reasoning_effort', v)} openNonce={pickerRequest?.configId === 'reasoning_effort' ? pickerRequest.nonce : 0} />}
-              </span>
+              <ModelMenu
+                model={{ list: pickers.model.list, value: pickers.model.value }}
+                effort={pickers.effort ? { list: pickers.effort.list, value: pickers.effort.value } : null}
+                state={pillStatus}
+                onPick={(configId, value) => {
+                  pick(configId, value)
+                  if (configId === 'model') closeMenu() // the choice is done; effort picks keep the menu open for cycling
+                }}
+                open={menu === 'model'}
+                onToggle={(open) => setMenu(open ? 'model' : null)}
+                openNonce={pickerRequest ? pickerRequest.nonce : 0}
+                focusSection={pickerRequest?.configId === 'reasoning_effort' ? 'effort' : 'model'}
+              />
             ) : null}
             {showDivider && <span class="bar-divider" aria-hidden="true" />}
             {attachments.length > 0 && (
               <div class="chips-viewport" ref={viewport} data-visible={shown.length} data-hidden={hiddenCount}>
                 {shown.map(renderChip)}
                 {showPlus && (
-                  <button class="chip chip-attach chip-plus" data-chip-key="__plus" data-action="attach-menu" title={t('attach.moreTip', { n: hiddenCount })} onClick={() => setMenuOpen(true)}>
+                  <button class="chip chip-attach chip-plus" data-chip-key="__plus" data-action="attach-menu" title={t('attach.moreTip', { n: hiddenCount })} onClick={() => setMenu('attach')}>
                     +{hiddenCount}
                   </button>
                 )}
@@ -513,7 +533,7 @@ export default function Composer({
             )}
           </div>
           <div class="composer-bar-right">
-            {settings && <PermissionPicker value={settings.permissionMode} onChange={onSetPermissionMode} />}
+            {settings && <PermissionMenu value={settings.permissionMode} onChange={onSetPermissionMode} open={menu === 'mode'} onToggle={(open) => setMenu(open ? 'mode' : null)} />}
             {busy ? (
               <button class="composer-send" data-busy="true" data-action="stop" onClick={onCancel} title={t('composer.stopTitle')} aria-label={t('composer.stopTitle')}>
                 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">

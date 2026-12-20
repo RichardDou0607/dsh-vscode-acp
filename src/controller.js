@@ -29,7 +29,7 @@ import { DiffReviewManager } from './ide-mcp/diff-review.js'
 import { WebviewBridge } from './webview/bridge.js'
 import { createPatchCoalescer } from './webview/coalesce.js'
 import { attachBridgeServer } from './bridge/server.js'
-import { createT, resolveLocale } from './i18n.js'
+import { MESSAGES, createT, resolveLocale } from './i18n.js'
 import { FROM_WEBVIEW, FROM_HOST, RUNTIME_STATE, TAB_STATUS, BANNER_ACTION, PERMISSION_MODE, BRIDGE, THEME } from './shared/protocol.js'
 import { validateImages, IMAGE_MAX_COUNT } from './shared/images.js'
 import { FILE_MAX_COUNT, FILE_INLINE_MAX_BYTES, isProbablyText } from './shared/attachments.js'
@@ -42,6 +42,8 @@ const INDEX_KEY = 'dshAcp.sessionIndex'
 /** Last model / effort list seen per runtime version — shown instantly while a session is being created. */
 const CONFIG_CACHE_KEY = 'dshAcp.configCache'
 const SESSION_CONNECTING_NOTICE_MS = 3_000
+/** How long `/compact` may take before the tab reports a timeout (the runtime keeps going). */
+const COMPACT_TIMEOUT_MS = 3 * 60_000
 const TOKEN_KEY = 'dshAcp.ideMcpToken'
 const ACCEPTED_KEY = 'dshAcp.acceptedChanges'
 const DOCS_URL = 'https://github.com/deepseek-ai/deepseek-harness'
@@ -73,6 +75,8 @@ export class Controller {
     this.activeFile = null
     /** Sessions being created eagerly, by tabId (see #ensureSession). */
     this.creating = new Map()
+    /** In-flight `/compact` requests: requestId → { tabId, resolve, timer }. */
+    this.compacting = new Map()
     this.pm = null
     this.acp = null
     this.mcp = null
@@ -188,6 +192,7 @@ export class Controller {
       onQuestion: (msg) => this.#onBridgeQuestion(msg),
       onQuestionExpired: (msg) => this.#onBridgeQuestionExpired(msg),
       onChanges: (msg) => this.#onBridgeChanges(msg),
+      onCompacted: (msg) => this.#onCompacted(msg),
       onConnection: () => this.#refreshBridgeState(),
       onDisconnect: () => this.#refreshBridgeState(),
     })
@@ -307,6 +312,7 @@ export class Controller {
   async stop() {
     this.stopping = true
     this.policy.cancelAll()
+    for (const [requestId, p] of [...this.compacting]) { clearTimeout(p.timer); this.compacting.delete(requestId); p.resolve(false) }
     await this.pm?.stop()
     await this.mcp?.close().catch(() => {})
     this.mcp = null
@@ -842,6 +848,53 @@ export class Controller {
     return true
   }
 
+  /**
+   * `/compact`: condense the session's older history now. ACP has no compact method, so the request
+   * travels over the companion bridge and the plugin runs the runtime's own seam
+   * (`compaction.compactNow`, the one the desktop's `/compact` command uses). Resolves true when the
+   * runtime reported success; the outcome text lands on the tab as a notice either way.
+   */
+  async compact(tabId) {
+    const tab = this.#tab(tabId)
+    if (!tab) return false
+    if (!this.bridge?.connected) { this.#toast('warn', this.t('toast.compactUnavailable')); return false }
+    if (!tab.sessionId) { this.#toast('warn', this.t('toast.compactNoSession')); return false }
+    if (tab.inFlight) { this.#toast('warn', this.t('toast.compactBusy')); return false }
+    const requestId = randomUUID()
+    this.tabs.set(tabId, { ...tab, notice: this.t('tab.compacting') })
+    this.#broadcastTab(tabId)
+    if (!this.bridge.compact(requestId, tab.sessionId)) { this.#toast('warn', this.t('toast.compactUnavailable')); return false }
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.compacting.delete(requestId)
+        const current = this.#tab(tabId)
+        if (current) { this.tabs.set(tabId, { ...current, notice: this.t('tab.compactTimeout') }); this.#broadcastTab(tabId) }
+        resolve(false)
+      }, COMPACT_TIMEOUT_MS)
+      timer.unref?.()
+      this.compacting.set(requestId, { tabId, resolve, timer })
+    })
+  }
+
+  /** Companion answered a `compact`: turn the result into a tab notice (host-localized). */
+  #onCompacted(msg) {
+    const pending = this.compacting.get(msg.requestId)
+    if (!pending) return
+    clearTimeout(pending.timer)
+    this.compacting.delete(msg.requestId)
+    const tab = this.#tab(pending.tabId)
+    if (tab) {
+      const known = Object.keys(MESSAGES[this.locale] ?? {}).concat(Object.keys(MESSAGES.en))
+      const failureKey = known.includes(`tab.compactFailed.${msg.code}`) ? `tab.compactFailed.${msg.code}` : 'tab.compactFailed.generic'
+      const notice = !msg.ok
+        ? this.t(failureKey, { message: msg.message ?? '' })
+        : msg.empty ? this.t('tab.compactEmpty') : this.t('tab.compacted', { items: msg.items ?? 0, tokens: msg.tokens ?? 0 })
+      this.tabs.set(pending.tabId, { ...tab, notice })
+      this.#broadcastTab(pending.tabId)
+    }
+    pending.resolve(Boolean(msg.ok))
+  }
+
   /** ➕ → "添加文件…": a workspace-scoped multi-select. The answer becomes chips in the composer (`pickedFiles`). */
   async pickFiles(tabId) {
     const uris = await vscode.window.showOpenDialog({
@@ -920,6 +973,7 @@ export class Controller {
       case FROM_WEBVIEW.SET_THEME: this.setTheme(msg.theme); break
       case FROM_WEBVIEW.SET_PERMISSION_MODE: this.setPermissionMode(msg.mode); break
       case FROM_WEBVIEW.PICK_FILES: this.pickFiles(msg.tabId); break
+      case FROM_WEBVIEW.COMPACT: this.compact(msg.tabId); break
       case FROM_WEBVIEW.DELETE_SESSION: this.deleteSession(msg.sessionId).catch((e) => this.#toast('error', userMessage(classifyError(e), this.t))); break
       case FROM_WEBVIEW.DELETE_ALL_SESSIONS: this.deleteAllSessions().then(() => this.#toast('info', this.t('history.cleared'))).catch((e) => this.#toast('error', userMessage(classifyError(e), this.t))); break
       case FROM_WEBVIEW.SET_ATTACH_ACTIVE_FILE: { const t = this.#tab(msg.tabId); if (t) { this.tabs.set(msg.tabId, setAttachActiveFile(t, msg.attach)); this.#broadcastTab(msg.tabId) } break }

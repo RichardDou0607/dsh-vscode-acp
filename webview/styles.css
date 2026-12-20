@@ -182,11 +182,6 @@ button:disabled {
   opacity: 0.45;
 }
 
-:focus-visible {
-  outline: 1px solid var(--dsw-brand);
-  outline-offset: 2px;
-}
-
 .btn {
   display: inline-flex;
   align-items: center;
@@ -1160,44 +1155,7 @@ a:hover {
   color: var(--dsw-label-primary);
 }
 
-/* pickers: ghost dropdowns */
-.picker {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.picker-label {
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  color: var(--dsw-label-tertiary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.picker select {
-  height: 24px;
-  min-width: 0;
-  max-width: 160px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: var(--dsw-radius-sm);
-  background: transparent;
-  color: var(--dsw-label-primary);
-  font: inherit;
-  text-overflow: ellipsis;
-  transition: background-color 120ms ease;
-}
-
-.picker select:hover {
-  background: var(--dsw-interactive-bg-hover);
-}
-
-/* picker state dot: cached list (hollow) / pending choice (filled) */
+/* picker state dot (shared by the model pill): cached list (hollow) / pending choice (filled) */
 .picker-dot {
   flex: none;
   width: 6px;
@@ -1215,22 +1173,33 @@ a:hover {
   background: var(--dsw-brand);
 }
 
-/* permission chip (Claude Code's "⚡ Auto" slot): bolt + caret-less native select; `auto` tints with the warning colour */
+/* permission mode chip — the trigger of Claude Code's "mode menu"; a button, never a native select */
+.perm-menu,
+.model-menu {
+  display: inline-flex;
+  min-width: 0;
+}
+
 .perm-chip {
-  position: relative; /* narrowest tier: the select overlays the whole chip, the bolt stays visible */
   display: inline-flex;
   align-items: center;
   gap: 4px;
   height: 26px;
   max-width: 100%;
   padding: 0 8px;
+  border: 0;
   border-radius: var(--dsw-radius-sm);
+  background: transparent;
   color: var(--dsw-label-secondary);
+  font: inherit;
+  font-size: 12px;
   white-space: nowrap;
+  cursor: pointer;
   transition: background-color 120ms ease;
 }
 
-.perm-chip:hover {
+.perm-chip:hover,
+.perm-chip[aria-expanded='true'] {
   background: var(--dsw-interactive-bg-hover);
   color: var(--dsw-label-primary);
 }
@@ -1239,26 +1208,10 @@ a:hover {
   flex: none;
 }
 
-.perm-chip select {
+.perm-chip-label {
   min-width: 0;
-  max-width: 112px;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 12px;
+  overflow: hidden;
   text-overflow: ellipsis;
-  -webkit-appearance: none;
-  appearance: none;
-  cursor: pointer;
-}
-
-.perm-chip select:focus-visible {
-  outline: 1px solid var(--dsw-brand);
-  outline-offset: 2px;
-  border-radius: 2px;
 }
 
 .perm-chip[data-mode='auto'] {
@@ -1276,10 +1229,6 @@ a:hover {
   border-radius: var(--dsw-radius-xl);
   background: var(--dsw-bg-layer-1);
   transition: border-color 120ms ease;
-}
-
-.composer-box:focus-within {
-  border-color: var(--dsw-brand);
 }
 
 /* a file dragged over the composer: the frame shows where it lands */
@@ -1390,64 +1339,55 @@ a:hover {
 }
 
 /* model · effort pill: two caret-less selects in one grey capsule */
+/* model · effort pill: ONE combobox button (after Claude Code); the effort follows the model name */
 .model-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  flex: 0 1 auto; /* yields to the chips first; its selects ellipsize instead of wrapping */
+  flex: 0 1 auto; /* yields to the chips first; its label ellipsizes instead of wrapping */
   min-width: 0;
   max-width: 200px;
   overflow: hidden;
   height: 26px;
   padding: 0 8px;
+  border: 0;
   border-radius: 13px;
   background: var(--dsw-bg-layer-2);
   color: var(--dsw-label-primary);
+  font: inherit;
   font-size: 12px;
+  text-align: left;
   white-space: nowrap;
-}
-
-.model-pill .picker,
-.model-pill .picker select,
-.pill-sep {
-  height: 20px;
-  line-height: 20px;
-}
-
-.model-pill .picker {
-  gap: 0;
-  min-width: 0;
-}
-
-.model-pill .picker select {
-  max-width: 112px;
-  padding: 0;
-  border-radius: 0;
-  color: var(--dsw-label-primary);
-  font-size: 12px;
-  -webkit-appearance: none;
-  appearance: none;
   cursor: pointer;
+  transition: background-color 120ms ease;
 }
 
-.model-pill .picker select:hover {
-  background: transparent;
+.model-pill:hover,
+.model-pill[aria-expanded='true'] {
+  background: var(--dsw-card-fill-hover);
 }
 
-.model-pill .picker select:last-of-type {
+.model-pill-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* the effort rides right behind the model name (lighter) — they are adjusted together */
+.model-pill-effort {
+  flex: none;
   color: var(--dsw-label-secondary);
+  font-size: 11px;
 }
 
 .model-pill .picker-dot {
+  flex: none;
   margin-left: 2px;
-}
-
-.pill-sep {
-  color: var(--dsw-label-tertiary);
 }
 
 .model-pill[data-state='waiting'] {
   width: 104px;
+  pointer-events: none;
 }
 
 .model-pill[data-state='waiting'] .skeleton-bar {
@@ -1611,15 +1551,189 @@ a:hover {
   }
 }
 
+/* ---------- composer menus (Claude Code's menuPopup family, DSH tokens): listbox panels above the bar ---------- */
+/* no focus rings anywhere in the composer (feedback): the UA's `outline: auto` is turned off too */
+.composer-box button,
+.menu-popup button {
+  outline: none;
+}
+
+.menu-popup {
+  min-width: 232px;
+  max-width: min(340px, 100%);
+  padding: 4px;
+  border: 1px solid var(--dsw-card-border);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-bg-layer-1);
+  box-shadow: var(--dsw-shadow-lv2);
+}
+
+.menu-popup[data-align='right'] {
+  left: auto;
+  right: 0;
+}
+
+.menu-popup[data-wide='true'] {
+  min-width: 264px;
+}
+
+.menu-header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 8px 4px;
+}
+
+.menu-header-title {
+  color: var(--dsw-label-tertiary);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.menu-header-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--dsw-label-caption);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-group-name {
+  padding: 6px 8px 2px;
+  color: var(--dsw-label-caption);
+  font-size: 11px;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-label-primary);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.menu-item:hover:not(:disabled),
+.menu-item[data-selected='true'] {
+  background: var(--dsw-interactive-bg-hover);
+}
+
+.menu-item:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.menu-item-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  color: var(--dsw-label-secondary);
+}
+
+.menu-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.menu-item-label {
+  font-size: 13px;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-item-description {
+  color: var(--dsw-label-tertiary);
+  font-size: 11px;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-item-check {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--dsw-brand);
+}
+
+.menu-divider {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--dsw-hairline);
+}
+
+/* effort section: a header that cycles on click + a chip row to pick a level directly */
+.effort-row {
+  padding-bottom: 4px;
+}
+
+.effort-levels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px 8px 6px 32px;
+}
+
+.effort-chip {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--dsw-bg-layer-2);
+  color: var(--dsw-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.effort-chip:hover {
+  color: var(--dsw-label-primary);
+}
+
+.effort-chip[data-selected='true'] {
+  background: var(--dsw-button-primary-fill);
+  color: var(--dsw-button-primary-text);
+  font-weight: 500;
+}
+
 /* ➕ menu and slash menu: floating panels anchored above the whole box, never over the text */
 .attach-menu,
-.slash-menu {
+.slash-menu,
+.menu-popup {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 100%;
   z-index: 2;
   margin-bottom: 4px;
+}
+
+.menu-popup {
+  right: auto;
 }
 
 .attach-menu {
@@ -1744,7 +1858,7 @@ a:hover {
     max-width: 140px;
   }
 
-  .perm-chip select {
+  .perm-chip-label {
     max-width: 80px;
   }
 }
@@ -1758,26 +1872,19 @@ a:hover {
     padding: 0 6px;
   }
 
-  .perm-chip select {
+  .perm-chip-label {
     max-width: 56px;
   }
 }
 
-/* bolt-only permission control: the native select becomes an invisible full-chip hit target */
+/* bolt-only permission chip: the label goes, the ⚡ button still opens the mode menu */
 @container (max-width: 240px) {
   .perm-chip {
     padding: 0 8px;
   }
 
-  .perm-chip select {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    max-width: none;
-    margin: 0;
-    opacity: 0;
-    cursor: pointer;
+  .perm-chip-label {
+    display: none;
   }
 }
 

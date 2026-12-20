@@ -38,6 +38,11 @@ export default {
   'app.configUnknown': 'Unknown {name} "{value}" — pick one below.',
   'config.model': 'Model',
   'config.effort': 'Reasoning effort',
+  // the model · effort menu (one control, after Claude Code's "Switch model or effort")
+  'model.switchTitle': 'Switch model or effort',
+  'model.hint': 'Pick a model, then its effort — both apply at once',
+  'model.none': 'Model',
+  'effort.cycleTip': 'Click to cycle the effort level, or pick one below',
   // pickers (cached / pending states)
   'picker.cached': 'List from the last session; refreshes once the runtime connects',
   'picker.pending': 'Applied once the session is ready',
@@ -91,6 +96,7 @@ export default {
   'permission.askTip': 'Every sandbox escalation shows an approval card',
   'permission.allowSameKindTip': 'After you allow a tool once, that tool is auto-allowed for the rest of the session',
   'permission.autoTip': 'Everything is allowed without asking — a warning banner stays visible',
+  'permission.hint': 'Shift+Tab in the message box cycles modes',
   'usage.label': 'Context usage',
   'usage.title': 'Context usage {percent} ({used} of {size})',
   // messages / markdown

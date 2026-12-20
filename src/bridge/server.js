@@ -6,8 +6,8 @@
  * channels. The companion plugin inside `dsh` dials back with `hello{token}` as its first frame
  * (the token never appears in a URL); only then are `question` / `changes` messages accepted.
  *
- *   companion → extension : hello · question · question-expired · changes
- *   extension → companion : welcome · answer
+ *   companion → extension : hello · question · question-expired · changes · compacted
+ *   extension → companion : welcome · answer · compact
  *
  * Pure Node (`ws`), no `vscode` import: unit/integration tests drive it directly.
  */
@@ -20,10 +20,11 @@ export const BRIDGE_PROTOCOL_VERSION = 1
  * @param {import('node:http').Server} httpServer
  * @param {{ token: string, log: object, path?: string, helloTimeoutMs?: number,
  *           onQuestion?: (msg: any, ws: WebSocket) => void, onQuestionExpired?: (msg: any) => void,
- *           onChanges?: (msg: any) => void, onConnection?: (info: { pid: number|null, version: string|null }) => void,
+ *           onChanges?: (msg: any) => void, onCompacted?: (msg: any) => void,
+ *           onConnection?: (info: { pid: number|null, version: string|null }) => void,
  *           onDisconnect?: () => void }} options
  */
-export function attachBridgeServer(httpServer, { token, log, path = BRIDGE.PATH, helloTimeoutMs = 5_000, onQuestion, onQuestionExpired, onChanges, onConnection, onDisconnect }) {
+export function attachBridgeServer(httpServer, { token, log, path = BRIDGE.PATH, helloTimeoutMs = 5_000, onQuestion, onQuestionExpired, onChanges, onCompacted, onConnection, onDisconnect }) {
   if (!token) throw new Error('bridge requires the shared token')
   const wss = new WebSocketServer({ noServer: true })
   /** @type {Set<WebSocket>} authenticated companion sockets */
@@ -60,6 +61,7 @@ export function attachBridgeServer(httpServer, { token, log, path = BRIDGE.PATH,
         case BRIDGE.QUESTION: onQuestion?.(msg, ws); break
         case BRIDGE.QUESTION_EXPIRED: onQuestionExpired?.(msg); break
         case BRIDGE.CHANGES: onChanges?.(msg); break
+        case BRIDGE.COMPACTED: onCompacted?.(msg); break
         default: log.debug(`bridge: ignoring message type ${msg.type}`)
       }
     })
@@ -88,6 +90,8 @@ export function attachBridgeServer(httpServer, { token, log, path = BRIDGE.PATH,
     send,
     /** Answer a forwarded question. Returns how many companions received it (0 when disconnected). */
     answer(requestId, answers) { return send({ type: BRIDGE.ANSWER, requestId, answers }) },
+    /** Ask the companion to compact one session now. Returns how many companions received it. */
+    compact(requestId, sessionId) { return send({ type: BRIDGE.COMPACT, requestId, sessionId }) },
     close() {
       httpServer.off('upgrade', onUpgrade)
       for (const ws of clients) { try { ws.close(1001, 'extension shutting down') } catch {} }

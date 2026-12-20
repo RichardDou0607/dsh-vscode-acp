@@ -692,6 +692,21 @@ export async function run() {
       } finally { controller.acp.prompt = original; controller.bridges.delete(fake); rmSync(big, { force: true }); rmSync(bin, { force: true }) }
     })
 
+    await step('/compact without the companion plugin (acp profile): refused with an explaining toast, nothing sent, tab untouched', async () => {
+      if (controller.bridge?.connected) throw new Error('expected no companion on the acp profile')
+      const fake = fakeBridge()
+      controller.bridges.add(fake)
+      try {
+        const before = controller.tabs.get(tabId).notice
+        const ok = await controller.compact(tabId)
+        await sleep(50)
+        const toasts = fake.posted.filter((m) => m.type === 'toast').map((m) => m.text)
+        if (ok !== false || toasts.length !== 1 || !/companion plugin/.test(toasts[0])) throw new Error(`expected one refusal toast, got ${JSON.stringify(toasts)}`)
+        if (controller.tabs.get(tabId).notice !== before || controller.compacting.size !== 0) throw new Error('a refused compact must leave the tab alone')
+        return { toasts }
+      } finally { controller.bridges.delete(fake) }
+    })
+
     await step('Review Session Changes opens a read-only diff document listing the accepted files', async () => {
       const doc = await controller.reviewChanges()
       if (!doc || doc.languageId !== 'diff') throw new Error(`expected a diff document, got ${doc?.languageId}`)
@@ -878,6 +893,31 @@ export async function run() {
       if (!files.some((f) => /smoke-bash\.txt/.test(f.path))) throw new Error(`bash-made file missing: ${files.map((f) => f.path).join(', ')}`)
       if (!files.some((f) => /smoke-tool\.txt/.test(f.path))) throw new Error(`tool-made file missing: ${files.map((f) => f.path).join(', ')}`)
       return { changedFiles: files.map((f) => `${f.kind ?? '?'}:${f.display}`) }
+    })
+
+    await step('/compact through the companion: the runtime compaction seam runs for this session, no model turn starts, the tab reports the outcome', async () => {
+      const id = qTab.tabId
+      if (controller.tabs.get(id).inFlight) throw new Error('tab still in flight before compacting')
+      const sent = []
+      const original = controller.bridge.compact.bind(controller.bridge.compact)
+      controller.bridge.compact = (requestId, sessionId) => { sent.push({ requestId, sessionId }); return original(requestId, sessionId) }
+      try {
+        const ok = await controller.compact(id)
+        // The summary is produced by the model (compaction-basic's summarize hook): allow a slow turn.
+        try {
+          await waitFor(() => /Compacted|No compactable|Compaction/i.test(controller.tabs.get(id).notice ?? ''), { label: 'compact notice', timeoutMs: 170_000 })
+        } catch (error) {
+          throw new Error(`${error.message}; sent=${JSON.stringify(sent)}; notice=${JSON.stringify(controller.tabs.get(id)?.notice)}; pending=${controller.compacting.size}; bridge=${controller.bridge?.connected}; status=${controller.tabs.get(id)?.status}`)
+        }
+        const tab = controller.tabs.get(id)
+        if (sent.length !== 1 || sent[0].sessionId !== tab.sessionId) throw new Error(`compact not routed to the session: ${JSON.stringify(sent)}`)
+        if (tab.inFlight || tab.status !== TAB_STATUS.IDLE) throw new Error(`compaction must not start a model turn: status=${tab.status}`)
+        // A short test history may legitimately fail to shrink ("could not produce a useful summary"); every
+        // other outcome (busy / changed / commit / persistence / no-agent / unavailable / timeout) is a defect.
+        if (!/^(Compacted \d+ history items|No compactable history yet|Compaction could not produce a useful summary)/.test(tab.notice)) throw new Error(`unexpected outcome: ${tab.notice}`)
+        // While the turn runs the request is refused locally (no bridge traffic).
+        return { ok, notice: tab.notice, routed: sent.length }
+      } finally { controller.bridge.compact = original }
     })
 
     await step('images end to end: an image-capable default route makes the runtime advertise image input and GLM names the colour of a pasted red PNG', async () => {
