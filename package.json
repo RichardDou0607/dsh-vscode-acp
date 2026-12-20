@@ -1,7 +1,7 @@
 {
   "name": "dsh-vscode-acp",
   "displayName": "DSH for VS Code (ACP)",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "private": true,
   "type": "module",
   "description": "Native VS Code chat extension that drives DeepSeek Harness through the official ACP profile (dsh --profile acp).",
@@ -261,6 +261,7 @@
     "contract": "node scripts/contract.mjs",
     "contract:matrix": "node scripts/contract-matrix.mjs",
     "test:reload": "node scripts/test-extension.mjs --reload",
+    "test:nocred": "node scripts/test-extension.mjs --nocred",
     "test:installed": "node scripts/test-extension.mjs --installed"
   },
   "dependencies": {

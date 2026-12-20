@@ -116,6 +116,45 @@ export async function run() {
       return { version: controller.runtime.version, source: controller.runtime.source, mcpUrl: controller.mcp?.url ?? null, features: controller.acp?.features }
     })
 
+    // ── no-credentials phase (scripts/test-extension.mjs --nocred): machines/VMs/CI without model keys ──
+    if (process.env.DSH_SMOKE_PHASE === 'nocred') {
+      await step('nocred: an eager session exists before any message, with model/effort options from the runtime', async () => {
+        const tabs = [...controller.registry.list()]
+        if (tabs.length !== 1) throw new Error(`expected exactly the auto-created tab, got ${tabs.length}`)
+        await waitFor(() => controller.tabs.get(tabs[0].tabId)?.sessionId, { label: 'eager session', timeoutMs: 60_000 })
+        const tab = controller.tabs.get(tabs[0].tabId)
+        const ids = (tab.config.options ?? []).map((o) => o.id)
+        if (!(ids.includes('model') && ids.includes('reasoning_effort'))) throw new Error(`no model/effort options: ${JSON.stringify(tab.config.options)}`)
+        if (controller.acp.features.protocolVersion !== 1) throw new Error(`protocol ${controller.acp.features.protocolVersion}`)
+        return { version: controller.runtime.version, source: controller.runtime.source, mcpUrl: controller.mcp?.url ?? null, banner: controller.runtime.banner?.text ?? null, features: controller.acp.features, options: ids }
+      })
+      await step('nocred: the webview ready snapshot carries the open editor as activeFile and the picker settings', async () => {
+        await vscode.window.showTextDocument(vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'README.md'))
+        const fake = fakeBridge()
+        controller.bridges.add(fake)
+        try {
+          controller.activeFile = null
+          await controller.handleWebviewMessage(fake, { type: 'ready' })
+          const snap = fake.posted.find((m) => m.type === 'snapshot')
+          if (!snap?.settings?.activeFile || !/README\.md$/.test(snap.settings.activeFile.path)) throw new Error(`activeFile missing from the first snapshot: ${JSON.stringify(snap?.settings?.activeFile)}`)
+          return { activeFile: snap.settings.activeFile.path, imagePrompts: snap.settings.imagePrompts, permissionMode: snap.settings.permissionMode, tabs: snap.tabs.length }
+        } finally { controller.bridges.delete(fake) }
+      })
+      await step('nocred: session/list sees the persisted session after a close; deleteSession removes its directory', async () => {
+        const { deletePersistedSession } = await import('../../src/session/persist.js')
+        const [entry] = controller.registry.list()
+        const sessionId = controller.tabs.get(entry.tabId).sessionId
+        await controller.acp.closeSession({ sessionId })
+        const listed = await controller.acp.listSessions({})
+        if (!listed.some((s) => s.sessionId === sessionId)) throw new Error(`closed session not listed: ${JSON.stringify(listed.map((s) => s.sessionId.slice(0, 8)))}`)
+        const removed = deletePersistedSession({ cwd: entry.cwd, sessionId })
+        if (!removed) throw new Error(`persisted directory not found for cwd ${entry.cwd} — encodeCwd does not match this platform's DSH layout`)
+        return { listed: listed.length, removed, cwd: entry.cwd.replace(homedir(), '~') }
+      })
+      report.ok = true
+      return
+    }
+
     // ───────────────────────── reload phases (scripts/test-extension.mjs --reload) ─────────────────────────
     // Two independent VS Code launches share one user-data-dir. VS Code's test window does not flush
     // extension storage (globalState/workspaceState) on exit — verified with probes — so the client-side

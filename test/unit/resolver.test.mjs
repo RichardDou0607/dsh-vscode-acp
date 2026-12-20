@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { resolveRuntime, parseVersion, compareVersions, which, desktopCliPath, DEFAULT_PIN } from '../../src/runtime/resolver.js'
+import { resolveRuntime, parseVersion, compareVersions, which, desktopCliPath, splitCommandLine, splitSettingCommand, DEFAULT_PIN } from '../../src/runtime/resolver.js'
 import { childEnv, sensitiveNames } from '../../src/runtime/env.js'
 import { redact, describeError, createLogger } from '../../src/log.js'
 
@@ -85,6 +85,35 @@ test('resolveRuntime: explicit setting wins and its version is read', async () =
   assert.equal(r.version, '0.9.0')
 })
 
+test('splitCommandLine / splitSettingCommand: a command line setting is split quote-aware; an unquoted path with spaces stays whole', async () => {
+  assert.deepEqual(splitCommandLine('npx --yes @deepseek-ai/dsh@0.3.0-rc.4'), ['npx', '--yes', '@deepseek-ai/dsh@0.3.0-rc.4'])
+  assert.deepEqual(splitCommandLine('"/opt/DeepSeek Harness/bin/dsh" --profile acp'), ['/opt/DeepSeek Harness/bin/dsh', '--profile', 'acp'])
+  assert.deepEqual(splitCommandLine('"C:\\Program Files\\dsh.cmd" --profile acp'), ['C:\\Program Files\\dsh.cmd', '--profile', 'acp'], 'backslash escapes inside double quotes')
+  assert.deepEqual(splitCommandLine("'/x/y/z'    --a   'b c'"), ['/x/y/z', '--a', 'b c'])
+  assert.deepEqual(splitCommandLine('  '), [])
+  assert.deepEqual(splitCommandLine('/plain/dsh'), ['/plain/dsh'])
+  // "npx" is not a file → the first token is the executable (what the banner's npx action writes).
+  assert.deepEqual(await splitSettingCommand('npx --yes @deepseek-ai/dsh@0.3.0-rc.4', async (p) => p === '/whole'), { path: 'npx', args: ['--yes', '@deepseek-ai/dsh@0.3.0-rc.4'] })
+  // An unquoted macOS/Linux desktop path with a space: the first token is not a file but the whole string is.
+  assert.deepEqual(await splitSettingCommand('/opt/DeepSeek Harness/resources/runtime/cli/bin/dsh', async (p) => p === '/opt/DeepSeek Harness/resources/runtime/cli/bin/dsh'), { path: '/opt/DeepSeek Harness/resources/runtime/cli/bin/dsh', args: [] })
+  assert.deepEqual(await splitSettingCommand('/single', no), { path: '/single', args: [] })
+  assert.deepEqual(await splitSettingCommand('', no), { path: '', args: [] })
+})
+
+test('resolveRuntime: a setting given as a command line ("npx --yes pkg@ver", the banner action) resolves with its args', async () => {
+  const seen = []
+  const r = await resolveRuntime({ command: 'npx --yes @deepseek-ai/dsh@0.3.0-rc.4' }, {
+    exists: no,
+    which: async () => null,
+    runVersion: async (cmd, args) => { seen.push([cmd, args]); return '0.3.0-rc.4\n' },
+  })
+  assert.equal(r.source, 'setting')
+  assert.equal(r.command.path, 'npx')
+  assert.deepEqual(r.command.args, ['--yes', '@deepseek-ai/dsh@0.3.0-rc.4'])
+  assert.deepEqual(seen, [['npx', ['--yes', '@deepseek-ai/dsh@0.3.0-rc.4']]], 'the injected runVersion sees the args; the real one appends --version itself')
+  assert.equal(r.version, '0.3.0-rc.4')
+})
+
 test('resolveRuntime: a missing setting falls through to PATH and stops at the first working candidate', async () => {
   const r = await resolveRuntime({ command: '/missing/dsh', pinVersion: '1.2.3', platform: 'darwin' }, {
     exists: async (p) => p === '/usr/local/bin/dsh',
@@ -117,6 +146,16 @@ test('resolveRuntime: npx fallback is last and pinned; command carries npx args'
   assert.equal(r.source, 'npx')
   assert.equal(r.command.kind, 'npx')
   assert.deepEqual(r.command.args, ['--yes', '@deepseek-ai/dsh@0.3.0-rc.4'])
+})
+
+test('resolveRuntime: npx probes (fallback and an npx command line) get the long download timeout; file probes stay at 15 s', async () => {
+  const timeouts = []
+  const runVersion = async (cmd, args, env, timeoutMs) => { timeouts.push([cmd, timeoutMs]); throw Object.assign(new Error('killed'), { killed: true }) }
+  await resolveRuntime({ command: 'npx --yes @deepseek-ai/dsh@0.3.0-rc.4', pinVersion: '0.3.0-rc.4', platform: 'win32' }, { exists: no, which: async () => null, runVersion })
+  assert.deepEqual(timeouts, [['npx', 120_000], ['npx.cmd', 120_000]])
+  timeouts.length = 0
+  await resolveRuntime({ command: '/custom/dsh', pinVersion: '0.3.0-rc.4', platform: 'darwin' }, { exists: ok, which: async () => '/usr/local/bin/dsh', runVersion })
+  assert.deepEqual(timeouts.map(([cmd, ms]) => [cmd, ms]), [['/custom/dsh', 15_000], ['/usr/local/bin/dsh', 15_000], ['/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh', 15_000], ['npx', 120_000]])
 })
 
 test('resolveRuntime: nothing works → command null, every attempt recorded, no throw', async () => {

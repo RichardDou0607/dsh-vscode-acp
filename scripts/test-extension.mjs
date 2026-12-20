@@ -33,6 +33,10 @@ const tmp = mkdtempSync(join(tmpdir(), 'dsh-acp-smoke-'))
 const resultPath = join(tmp, 'result.json')
 const workspace = join(root, 'spike', 'workspace')
 mkdirSync(workspace, { recursive: true })
+// The disposable workspace is git-ignored; on a fresh clone / VM / CI the README the suites open
+// does not exist yet — seed it (the probe normally writes the same file).
+const readme = join(workspace, 'README.md')
+if (!existsSync(readme)) writeFileSync(readme, '# acp-probe workspace\nDisposable workspace for the ACP probe. Safe to delete.\n')
 
 // `--installed`: verify the packaged VSIX instead of the development tree. The VSIX is unpacked and its
 // `extension/` folder is loaded verbatim (exactly the files `code --install-extension` deploys), with
@@ -105,8 +109,12 @@ function launch({ phase, resultPath, label = 'smoke' }) {
 
 async function main() {
   const reload = process.argv.includes('--reload')
+  // `--nocred`: the credential-free phase for machines without model keys (VMs, CI, Windows/Linux).
+  const nocred = process.argv.includes('--nocred')
   const runs = installed
     ? [{ phase: 'installed', resultPath, label: 'installed' }]
+    : nocred
+      ? [{ phase: 'nocred', resultPath, label: 'nocred' }]
     : reload
       ? [{ phase: 'setup', resultPath: join(tmp, 'setup.json'), label: 'reload:setup' }, { phase: 'verify', resultPath: join(tmp, 'verify.json'), label: 'reload:verify' }]
       : [{ phase: undefined, resultPath, label: 'smoke' }]
@@ -120,7 +128,7 @@ async function main() {
   else rmSync(tmp, { recursive: true, force: true })
   const ok = results.every((r) => r.ok)
   const summary = results.map((r) => `${r.label} ${r.report ? `${r.report.steps.filter((s) => s.ok).length}/${r.report.steps.length}` : 'n/a'} exit=${r.code}`).join(' · ')
-  console.log(`[Smoke] cmd=node scripts/test-extension.mjs${installed ? ' --installed' : ''}${reload ? ' --reload' : ''} exit=${ok ? 0 : 1}；${summary}`)
+  console.log(`[Smoke] cmd=node scripts/test-extension.mjs${installed ? ' --installed' : ''}${reload ? ' --reload' : ''}${nocred ? ' --nocred' : ''} exit=${ok ? 0 : 1}；${summary}`)
   process.exit(ok ? 0 : 1)
 }
 

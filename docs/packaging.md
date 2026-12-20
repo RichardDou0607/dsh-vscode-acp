@@ -52,7 +52,8 @@ pipeline and `@types/vscode`/`engines.vscode` must match (currently pinned to `^
 ## Release checklist
 
 1. `npm run contract:matrix -- --npx <previous-version>` — all targets OK.
-2. `npm test && npm run test:integration && npm run test:ext` — all green.
+2. `npm test && npm run test:integration && npm run test:ext` — all green; on machines without model
+   keys (VM, CI, Windows/Linux) run `npm run test:nocred` instead of `test:ext`.
 3. Update `PLAN.md` (phase record) and `README.md` (status/settings); bump `version` in
    `package.json` (SemVer: the first published-ready build is `0.1.0`).
 4. `npm run package`, install the VSIX locally, click through the manual list below.

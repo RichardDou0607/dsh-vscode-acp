@@ -41,11 +41,25 @@ npm test                 # unit tests
 npm run test:integration # ProcessManager + AcpClient against test/integration/fake-agent.mjs
 npm run test:ext         # REAL extension host + REAL dsh (opens VS Code; end to end)
 npm run test:reload      # two VS Code launches: sessions persisted by one process resume in the next
+npm run test:nocred      # credential-free phase (VMs / CI / other platforms): runtime ready, eager session, ready snapshot, persistence
 npm run test:installed   # the packaged VSIX (unpacks *.vsix), real ~/.dsh, zh-CN host strings via dshAcp.uiLanguage
 npm run package          # dsh-vscode-acp-<version>.vsix (local install only)
 ```
 
-Install the VSIX with `code --install-extension dsh-vscode-acp-0.6.6.vsix`, then open the **DSH**
+### Platform status
+
+| Platform | Status | Verified by |
+| --- | --- | --- |
+| macOS (arm64) | ✅ full suite | `test:ext` 41/41 · `test:installed` 7/7 · `layout_assert` |
+| Linux (arm64, Ubuntu 24.04 VM) | ✅ build + unit + integration + real VS Code (no model keys) | `npm test` 82 · `test:integration` 27 · `test:nocred` 4/4 against both dsh 0.2.1-rc.2 (PATH) and 0.3.0-rc.4 (npx fallback) · `vsce package` |
+| Windows | 🟡 code paths covered by unit tests (injected `win32`), **not run on a machine** | `.cmd`/`.bat` spawn via shell, `C:\…` session-dir encoding, per-platform install hint |
+
+One VSIX for every platform (`engines.vscode ^1.101.0`); platform differences live only in the runtime
+resolver / spawn options. `dshAcp.command` accepts a bare path or a command line
+(`npx --yes @deepseek-ai/dsh@0.3.0-rc.4`, `"/opt/DeepSeek Harness/…/dsh" --profile acp`). On Linux the
+desktop-app CLI path (`/opt/DeepSeek Harness/…`) is a best guess — set `dshAcp.command` if yours differs.
+
+Install the VSIX with `code --install-extension dsh-vscode-acp-0.6.7.vsix`, then open the **DSH**
 view — it lives in the **Secondary Side Bar** on the right (top-right "DSH" icon). One compact
 header: the current session's title (click to switch or close open sessions), **+** for a new
 session and a **history** button listing every session across all folders; the model / reasoning

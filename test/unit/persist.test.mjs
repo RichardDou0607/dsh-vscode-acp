@@ -12,6 +12,11 @@ test('encodeCwd reproduces the directory names DSH uses (verified against real d
   // ASCII punctuation has no real sample on this machine; the rule (4-digit UTF-16 hex) is our consistent choice.
   assert.equal(encodeCwd('/a~b'), '--a~007Eb--', '~ itself is escaped so it cannot be confused with an escape')
   assert.equal(encodeCwd(''), '----')
+  // Windows cwd values arrive with backslashes: normalised to `/` first so the drive root becomes a
+  // separator like any other. (The DSH-side Windows rule is unverified; a mismatch only degrades "delete session".)
+  assert.equal(encodeCwd('C:\\Users\\richard\\Desktop\\插件工厂'), '--C~003A-Users-richard-Desktop-~63D2~4EF6~5DE5~5382--')
+  assert.equal(encodeCwd('C:\\a\\\\b'), '--C~003A-a-b--', 'duplicated separators collapse like POSIX //')
+  assert.equal(encodeCwd('C:\\a\\b'), encodeCwd('C:/a/b'), 'both spellings map to one directory name')
 })
 
 test('sessionDir points at <home>/sessions/<encoded cwd>/<sessionId>; deletePersistedSession removes only that session', () => {

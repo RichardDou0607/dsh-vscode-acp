@@ -47,6 +47,14 @@ const COMPACT_TIMEOUT_MS = 3 * 60_000
 const TOKEN_KEY = 'dshAcp.ideMcpToken'
 const ACCEPTED_KEY = 'dshAcp.acceptedChanges'
 const DOCS_URL = 'https://github.com/deepseek-ai/deepseek-harness'
+/** Per-platform "make `dsh` reachable" command for the install banner (the desktop app's bundled CLI). */
+const INSTALL_COMMAND = Object.freeze({
+  darwin: 'sudo ln -s "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" /usr/local/bin/dsh',
+  linux: 'sudo ln -s "/opt/DeepSeek Harness/resources/runtime/cli/bin/dsh" /usr/local/bin/dsh',
+  // Windows desktop installs are per-user; the shim folder is the default location (unverified — the
+  // `dshAcp.command` setting still wins if it differs).
+  win32: 'setx PATH "%PATH%;%LOCALAPPDATA%\\Programs\\deepseek-harness\\resources\\runtime\\cli\\bin"',
+})
 /** `validateImages().reason` → host toast key. */
 const IMAGE_REJECT_KEY = { type: 'toast.imageBadType', data: 'toast.imageBadData', 'too-large': 'toast.imageTooLarge', 'too-many': 'toast.tooManyImages' }
 const execFileAsync = promisify(execFile)
@@ -1053,7 +1061,7 @@ export class Controller {
     else if (id === BANNER_ACTION.INSTALL) {
       const pick = await vscode.window.showInformationMessage(this.t('install.info'), this.t('install.copy'), this.t('install.docs'))
       if (pick === this.t('install.docs')) vscode.env.openExternal(vscode.Uri.parse(DOCS_URL))
-      if (pick === this.t('install.copy')) { vscode.env.clipboard.writeText('sudo ln -s "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" /usr/local/bin/dsh'); this.#toast('info', this.t('toast.copied')) }
+      if (pick === this.t('install.copy')) { vscode.env.clipboard.writeText(INSTALL_COMMAND[process.platform] ?? INSTALL_COMMAND.linux); this.#toast('info', process.platform === 'win32' ? this.t('toast.copiedWin') : this.t('toast.copied')) }
     } else if (id === BANNER_ACTION.NPX) {
       const settings = this.settings()
       await vscode.workspace.getConfiguration('dshAcp').update('command', `npx --yes @deepseek-ai/dsh@${settings.pinVersion}`, vscode.ConfigurationTarget.Global)

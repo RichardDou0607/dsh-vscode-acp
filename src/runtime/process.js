@@ -22,6 +22,20 @@ export const BACKOFF_MS = [1_000, 2_000, 5_000, 10_000, 30_000]
 export const POLLUTION_WARN_THRESHOLD = 5
 export const EOF_GRACE_MS = 15_000
 
+/**
+ * Spawn options for the runtime command. On Windows a `.cmd`/`.bat` (the `npx.cmd` fallback and the
+ * desktop app's `dsh.cmd` shim) cannot be started directly — Node refuses with EINVAL since the
+ * CVE-2024-27980 fix — so those go through the shell. The command line holds only flags and package
+ * specifiers (never values with spaces), which is what `shell: true` joins verbatim.
+ * @param {string} path
+ * @param {{ cwd: string, env: NodeJS.ProcessEnv }} base
+ * @param {NodeJS.Platform} [platform]
+ */
+export function spawnOptions(path, base, platform = process.platform) {
+  const viaShell = platform === 'win32' && /\.(cmd|bat)$/i.test(String(path ?? ''))
+  return { cwd: base.cwd, stdio: ['pipe', 'pipe', 'pipe'], env: base.env, windowsHide: true, ...(viaShell ? { shell: true } : {}) }
+}
+
 /** Line splitter that drops non-JSON lines and counts them (D-9). */
 export class JsonLineFilter extends Transform {
   constructor({ onNonJson, onJsonLine } = {}) {
@@ -67,9 +81,9 @@ export class ProcessManager extends EventEmitter {
   /**
    * @param {{ command: { path: string, args?: string[] }, cwd: string, log: object,
    *            env?: NodeJS.ProcessEnv, backoffMs?: number[], eofGraceMs?: number,
-   *            pollutionThreshold?: number, spawnImpl?: typeof spawn }} options
+   *            pollutionThreshold?: number, spawnImpl?: typeof spawn, platform?: NodeJS.Platform }} options
    */
-  constructor({ command, cwd, log, env = childEnv(), backoffMs = BACKOFF_MS, eofGraceMs = EOF_GRACE_MS, pollutionThreshold = POLLUTION_WARN_THRESHOLD, spawnImpl = spawn }) {
+  constructor({ command, cwd, log, env = childEnv(), backoffMs = BACKOFF_MS, eofGraceMs = EOF_GRACE_MS, pollutionThreshold = POLLUTION_WARN_THRESHOLD, spawnImpl = spawn, platform = process.platform }) {
     super()
     this.command = command
     this.cwd = cwd
@@ -79,6 +93,7 @@ export class ProcessManager extends EventEmitter {
     this.eofGraceMs = eofGraceMs
     this.pollutionThreshold = pollutionThreshold
     this.spawnImpl = spawnImpl
+    this.platform = platform
     this.child = null
     this.filter = null
     this.state = 'stopped'
@@ -97,7 +112,7 @@ export class ProcessManager extends EventEmitter {
     this.state = this.attempt === 0 ? 'starting' : 'reconnecting'
     const { path, args = [] } = this.command
     this.log.info(`spawn #${this.attempt}: ${path} ${args.join(' ')}`)
-    const child = this.spawnImpl(path, args, { cwd: this.cwd, stdio: ['pipe', 'pipe', 'pipe'], env: this.env })
+    const child = this.spawnImpl(path, args, spawnOptions(path, { cwd: this.cwd, env: this.env }, this.platform))
     this.child = child
     child.stderr?.on('data', (chunk) => { this.stderrTail = (this.stderrTail + chunk.toString('utf8')).slice(-4_000) })
 

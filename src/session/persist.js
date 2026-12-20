@@ -15,10 +15,12 @@ export function dshHome() {
 /**
  * Directory name DSH uses for a workspace cwd: path separators become `-`, the whole is wrapped in
  * `--…--`, and every character outside [A-Za-z0-9._-] (including `~`) becomes `~XXXX` (UTF-16 unit,
- * upper-case hex). Verified against real directories on this machine.
+ * upper-case hex). Verified against real directories on this machine (POSIX). Windows cwd values
+ * use `\`, so they are normalised to `/` first; the exact DSH-side Windows rule is still unverified
+ * (a wrong guess only affects "delete session", which then leaves the files in place).
  */
 export function encodeCwd(cwd) {
-  const units = String(cwd ?? '').split('/').filter(Boolean).join('-')
+  const units = String(cwd ?? '').replace(/\\/g, '/').split('/').filter(Boolean).join('-')
   let out = '--'
   for (let i = 0; i < units.length; i++) {
     const code = units.charCodeAt(i)
