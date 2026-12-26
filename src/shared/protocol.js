@@ -101,7 +101,7 @@ export const BANNER_ACTION = Object.freeze({
 export const PERMISSION_MODE = Object.freeze({
   ASK: 'ask',
   ALLOW_SAME_KIND: 'allowSameKind',
-  /** Explicit opt-in: every sandbox escalation is allowed without a card; the host shows a banner. */
+  /** Explicit opt-in: every sandbox escalation is allowed without a card; the composer's ⚡ chip shows the warning colour. */
   AUTO: 'auto',
 })
 

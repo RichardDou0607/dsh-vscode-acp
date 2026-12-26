@@ -188,7 +188,7 @@ export async function run() {
         const tab = controller.tabs.get(id)
         if (tab.title !== '新会话') throw new Error(`expected the zh tab title, got ${tab.title}`)
         if (controller.t('tab.interrupted') !== '已重新连接。上一步被中断——发送消息即可继续。') throw new Error(`zh table mismatch: ${controller.t('tab.interrupted')}`)
-        if (controller.t('runtime.autoApprove', {}) !== '自动批准已开启：所有沙箱提权都会自动放行，不再询问（dshAcp.permissionMode = auto）。') throw new Error('zh table mismatch (auto banner)')
+        if (controller.t('banner.logs') !== '显示日志') throw new Error('zh table mismatch (banner action)')
         return { tabTitle: tab.title, bridge: controller.runtime.bridge, sample: controller.t('toast.turnRunning') }
       })
       await step('installed: ask_user_question round trip on the real ~/.dsh (question card → answer → agent continues)', async () => {
@@ -627,11 +627,23 @@ export async function run() {
       return { attached: sent.slice(sent.indexOf('<ide_selection')).slice(0, 140) }
     })
 
-    await step('auto permission mode: sandbox escalation completes with NO approval card, banner shown, then restored', async () => {
+    await step('auto permission mode: NO approval card and NO banner — live switch, a runtime restart, and another warning survives while auto is on — then restored', async () => {
       const cfg = vscode.workspace.getConfiguration('dshAcp')
+      // `?.text` is undefined when there is no banner; normalise so "no banner" compares equal on both sides.
+      const bannerText = () => controller.runtime.banner?.text ?? null
+      const pinBefore = cfg.get('pinVersion')
+      const restart = async (label) => {
+        await controller.stop()
+        await controller.start()
+        await waitFor(() => controller.runtime.state === RUNTIME_STATE.READY, { label, timeoutMs: 90_000 })
+        await waitFor(() => controller.tabs.get(tabId)?.status === TAB_STATUS.IDLE, { label: `${label}: tab resumed`, timeoutMs: 30_000 })
+      }
       await cfg.update('permissionMode', 'auto', vscode.ConfigurationTarget.Global)
       try {
-        await waitFor(() => controller.policy.mode === 'auto' && controller.runtime.banner?.text?.startsWith('Auto-approve'), { label: 'auto mode + banner', timeoutMs: 10_000 })
+        const bannerBefore = bannerText()
+        await waitFor(() => controller.policy.mode === 'auto', { label: 'auto mode', timeoutMs: 10_000 })
+        // Feedback: the "Auto-approve is ON…" banner is gone; the ⚡ chip's warning colour is the only signal.
+        if (bannerText() !== bannerBefore) throw new Error(`switching to auto must not touch the banner: ${bannerBefore} → ${bannerText()}`)
         let cardSeen = false
         const watch = setInterval(() => { if (controller.tabs.get(tabId).permissions.length) cardSeen = true }, 25)
         const target = `${workspaceFs}/../dsh-acp-smoke-auto-${Date.now()}.txt`
@@ -642,8 +654,32 @@ export async function run() {
         const tab = controller.tabs.get(tabId)
         if (tab.status !== TAB_STATUS.IDLE) throw new Error(`turn ended in ${tab.status}: ${tab.error}`)
         if (cardSeen) throw new Error('a permission card was shown in auto mode')
-        return { banner: controller.runtime.banner.text.slice(0, 60), lastStopReason: tab.lastStopReason }
-      } finally { await cfg.update('permissionMode', 'ask', vscode.ConfigurationTarget.Global) }
+        const lastStopReason = tab.lastStopReason
+        // The other banner source was #initialize: a runtime (re)started while auto is on must not raise one either.
+        await restart('restart in auto mode')
+        if (bannerText() !== bannerBefore) throw new Error(`a runtime started in auto mode must not change the banner: ${bannerBefore} → ${bannerText()}`)
+        // A warning that belongs there (pin above the running version) must survive auto: neither replaced nor prefixed.
+        await cfg.update('pinVersion', '9.9.9', vscode.ConfigurationTarget.Global)
+        await restart('restart with a pin notice')
+        const pinned = bannerText()
+        if (!pinned || !pinned.includes('9.9.9') || /auto-approve/i.test(pinned)) throw new Error(`auto must not replace or prefix another warning: ${pinned}`)
+        await cfg.update('permissionMode', 'ask', vscode.ConfigurationTarget.Global)
+        await waitFor(() => controller.policy.mode === 'ask', { label: 'back to ask with the pin notice up', timeoutMs: 10_000 })
+        if (bannerText() !== pinned) throw new Error(`leaving auto must not clear another warning: ${pinned} → ${bannerText()}`)
+        await cfg.update('permissionMode', 'auto', vscode.ConfigurationTarget.Global)
+        await waitFor(() => controller.policy.mode === 'auto', { label: 'auto again with the pin notice up', timeoutMs: 10_000 })
+        if (bannerText() !== pinned) throw new Error(`entering auto must not replace another warning: ${pinned} → ${bannerText()}`)
+        // Leave the suite as found: mode and pin back, the stale pin notice gone with the next start.
+        await cfg.update('permissionMode', 'ask', vscode.ConfigurationTarget.Global)
+        await waitFor(() => controller.policy.mode === 'ask', { label: 'back to ask for good', timeoutMs: 10_000 })
+        await cfg.update('pinVersion', pinBefore, vscode.ConfigurationTarget.Global)
+        await restart('restore')
+        if (bannerText() !== bannerBefore) throw new Error(`restoring the pin should bring the banner back to ${bannerBefore}: ${bannerText()}`)
+        return { bannerBefore, bannerAfterRestart: bannerBefore, pinnedBanner: pinned.slice(0, 80), lastStopReason }
+      } finally {
+        await cfg.update('pinVersion', pinBefore, vscode.ConfigurationTarget.Global)
+        await cfg.update('permissionMode', 'ask', vscode.ConfigurationTarget.Global)
+      }
     })
 
     await step('startup: a webview that says ready gets the open editor as activeFile even though no editor event ever fired (feedback: 刚打开时当前文件没进会话框)', async () => {
@@ -667,12 +703,14 @@ export async function run() {
       } finally { controller.bridges.delete(fake) }
     })
 
-    await step('permission picker: setPermissionMode persists dshAcp.permissionMode, policy + banner follow, snapshot echoes it, junk is ignored', async () => {
+    await step('permission picker: setPermissionMode persists dshAcp.permissionMode, policy follows, the banner is left alone, snapshot echoes it, junk is ignored', async () => {
       const fake = fakeBridge()
       controller.bridges.add(fake)
       const cfg = vscode.workspace.getConfiguration('dshAcp')
       try {
         const before = controller.policy.mode
+        const bannerText = () => controller.runtime.banner?.text ?? null // normalised: "no banner" is null, never undefined
+        const bannerBefore = bannerText()
         await controller.handleWebviewMessage(fake, { type: 'setPermissionMode', mode: 'allowSameKind' })
         await waitFor(() => controller.policy.mode === 'allowSameKind', { label: 'policy allowSameKind', timeoutMs: 10_000 })
         // A WorkspaceConfiguration is a snapshot of when it was obtained — read back through a fresh one.
@@ -680,15 +718,17 @@ export async function run() {
         if (written !== 'allowSameKind') throw new Error(`setting not written: ${written}`)
         const echoed = fake.posted.filter((m) => m.type === 'snapshot').at(-1)
         if (echoed?.settings?.permissionMode !== 'allowSameKind') throw new Error(`snapshot did not echo the mode: ${JSON.stringify(echoed?.settings?.permissionMode)}`)
-        if (controller.runtime.banner?.text?.startsWith('Auto-approve')) throw new Error('allowSameKind must not raise the auto banner')
+        if (bannerText() !== bannerBefore) throw new Error(`allowSameKind must not touch the banner: ${bannerText()}`)
         await controller.handleWebviewMessage(fake, { type: 'setPermissionMode', mode: 'auto' })
-        await waitFor(() => controller.policy.mode === 'auto' && controller.runtime.banner?.text?.startsWith('Auto-approve'), { label: 'auto mode + banner', timeoutMs: 10_000 })
+        await waitFor(() => controller.policy.mode === 'auto', { label: 'policy auto', timeoutMs: 10_000 })
+        if (bannerText() !== bannerBefore) throw new Error(`auto must not raise or replace a banner (the ⚡ chip is the signal): ${bannerText()}`)
         await controller.handleWebviewMessage(fake, { type: 'setPermissionMode', mode: 'ask' })
-        await waitFor(() => controller.policy.mode === 'ask' && !controller.runtime.banner?.text?.startsWith('Auto-approve'), { label: 'back to ask, banner gone', timeoutMs: 10_000 })
+        await waitFor(() => controller.policy.mode === 'ask', { label: 'back to ask', timeoutMs: 10_000 })
+        if (bannerText() !== bannerBefore) throw new Error(`leaving auto must not touch the banner: ${bannerText()}`)
         // handleWebviewMessage is a fire-and-forget dispatcher; the public method carries the return contract.
         const accepted = await controller.setPermissionMode('nonsense')
         if (accepted !== false || controller.policy.mode !== 'ask') throw new Error(`an unknown mode must be ignored: ${accepted} ${controller.policy.mode}`)
-        return { before, setting: written, final: controller.policy.mode, bannerAfterAsk: controller.runtime.banner?.text ?? null }
+        return { before, setting: written, final: controller.policy.mode, banner: bannerBefore }
       } finally { controller.bridges.delete(fake); await cfg.update('permissionMode', 'ask', vscode.ConfigurationTarget.Global) }
     })
 

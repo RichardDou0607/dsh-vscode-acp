@@ -13,7 +13,6 @@ export const MESSAGES = {
     'runtime.polluted': 'Runtime output is polluted ({count}+ non-JSON lines on stdout were dropped). Tools or plugins may be misbehaving.',
     'runtime.pinNotice': 'Running dsh {version}; {pin} is the version this build was verified against.',
     'runtime.mcpPortFallback': 'IDE tools port {port} was busy; using {actual}. Sessions restored from an earlier window may have lost IDE tools.',
-    'runtime.autoApprove': 'Auto-approve is ON: every sandbox escalation is allowed without asking (dshAcp.permissionMode = auto).',
     'runtime.initFailed': 'Could not initialize the DSH runtime: {message}',
 
     'banner.install': 'How to install',
@@ -108,7 +107,6 @@ export const MESSAGES = {
     'runtime.polluted': '运行时输出被污染（已丢弃 {count}+ 行非 JSON 的 stdout 输出）。可能是某些工具或插件行为异常。',
     'runtime.pinNotice': '当前 dsh {version}；本扩展已针对 {pin} 验证。',
     'runtime.mcpPortFallback': 'IDE 工具端口 {port} 被占用，已改用 {actual}。从早先窗口恢复的会话可能无法使用 IDE 工具。',
-    'runtime.autoApprove': '自动批准已开启：所有沙箱提权都会自动放行，不再询问（dshAcp.permissionMode = auto）。',
     'runtime.initFailed': '无法初始化 DSH 运行时：{message}',
 
     'banner.install': '如何安装',

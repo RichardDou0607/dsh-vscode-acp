@@ -95,7 +95,7 @@ export default {
   'permission.auto': 'Auto-approve',
   'permission.askTip': 'Every sandbox escalation shows an approval card',
   'permission.allowSameKindTip': 'After you allow a tool once, that tool is auto-allowed for the rest of the session',
-  'permission.autoTip': 'Everything is allowed without asking — a warning banner stays visible',
+  'permission.autoTip': 'Everything is allowed without asking',
   'permission.hint': 'Shift+Tab in the message box cycles modes',
   'usage.label': 'Context usage',
   'usage.title': 'Context usage {percent} ({used} of {size})',

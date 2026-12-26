@@ -59,7 +59,7 @@ resolver / spawn options. `dshAcp.command` accepts a bare path or a command line
 (`npx --yes @deepseek-ai/dsh@0.3.0-rc.4`, `"/opt/DeepSeek Harness/…/dsh" --profile acp`). On Linux the
 desktop-app CLI path (`/opt/DeepSeek Harness/…`) is a best guess — set `dshAcp.command` if yours differs.
 
-Install the VSIX with `code --install-extension dsh-vscode-acp-0.6.7.vsix`, then open the **DSH**
+Install the VSIX with `code --install-extension dsh-vscode-acp-0.6.8.vsix`, then open the **DSH**
 view — it lives in the **Secondary Side Bar** on the right (top-right "DSH" icon). One compact
 header: the current session's title (click to switch or close open sessions), **+** for a new
 session and a **history** button listing every session across all folders; the model / reasoning
@@ -136,7 +136,7 @@ cards in the chat. Enable it (additive, reversible) with two commands — see
 | `dshAcp.profile` | `acp` | Profile to launch; derive a dedicated profile later to get plugins inside VS Code |
 | — (DSH profile) | — | The model list comes from the profile's LLM providers. The `vscode` profile used on this machine composes DeepSeek **and** the GLM provider (`@deepseek-ai/dsh-llm-pi-ai`, `zai-coding-cn`: GLM-5.3 / 5.3-Flash / 5.4 / 5.3-FlashX) via `~/.dsh/profiles/vscode/cordis.patch.yml`; add other providers the same way (copy the block from the desktop profile's patch). |
 | `dshAcp.pinVersion` | `0.3.0-rc.4` | npx fallback version + "verified against" banner |
-| `dshAcp.permissionMode` | `ask` | `ask`: every sandbox escalation shows a card; `allowSameKind`: once you allow a tool, that tool title is auto-allowed for the session; `auto`: **nothing is asked** — explicit opt-in with a persistent warning banner. Switchable from the chat: the composer's **Permissions** picker writes this setting (global). |
+| `dshAcp.permissionMode` | `ask` | `ask`: every sandbox escalation shows a card; `allowSameKind`: once you allow a tool, that tool title is auto-allowed for the session; `auto`: **nothing is asked** — explicit opt-in; the composer's ⚡ chip shows the warning colour while it is on. Switchable from the chat: the composer's **Permissions** picker writes this setting (global). |
 | `dshAcp.ideMcpPort` | `47321` | Preferred loopback port for the IDE MCP server (random fallback when busy — e.g. a second VS Code instance) |
 | `dshAcp.attachOpenFile` / `dshAcp.attachSelection` | `true` | Append `<ide_opened_file>` / `<ide_selection>` to every prompt |
 | `dshAcp.attachFileContent` | `true` | Inline the active file's content inside the `<ide_opened_file>` attachment (Claude Code style "add this file to the session"); files above `dshAcp.attachFileContentMaxLines` (400) are attached by path only |

@@ -95,7 +95,7 @@ export default {
   'permission.auto': '自动批准',
   'permission.askTip': '每次沙箱提权都弹出审批卡片',
   'permission.allowSameKindTip': '允许某工具一次后，本会话内同类工具自动放行',
-  'permission.autoTip': '全部自动放行、不再询问——会常驻警告横幅',
+  'permission.autoTip': '全部自动放行、不再询问',
   'permission.hint': '在输入框按 Shift+Tab 可循环切换',
   'usage.label': '上下文用量',
   'usage.title': '上下文用量 {percent}（{used} / {size}）',

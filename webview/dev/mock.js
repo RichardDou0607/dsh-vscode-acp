@@ -554,10 +554,8 @@ STREAMING_TAB.items.splice(STREAMING_TAB.items.length - 1, 0, RICH_ITEM)
         break
       }
       case 'setPermissionMode': {
-        // Host: persist dshAcp.permissionMode → config listener sets the policy, shows the auto banner, broadcasts a snapshot.
+        // Host: persist dshAcp.permissionMode → config listener sets the policy and broadcasts a snapshot (no banner in any mode).
         settings = { ...settings, permissionMode: msg.mode }
-        const texts = { auto: 'Auto-approve is ON: every sandbox escalation is allowed without asking (dshAcp.permissionMode = auto).' }
-        runtime = { ...runtime, banner: texts[msg.mode] ? { kind: 'warn', text: texts[msg.mode] } : null }
         record('⚙', { type: 'permissionMode', mode: msg.mode })
         snapshot()
         break

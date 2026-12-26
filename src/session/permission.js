@@ -35,7 +35,7 @@ export class PermissionPolicy {
     if (existing) return existing.promise
 
     const allow = request.options.find(isAllow)
-    // `auto` mode (explicitly enabled by the user, surfaced as a banner) skips the card entirely.
+    // `auto` mode (explicitly enabled by the user) skips the card entirely.
     if (allow && this.mode === PERMISSION_MODE.AUTO) {
       this.#remember(request.sessionId, request.title)
       return Promise.resolve({ outcome: 'selected', optionId: allow.optionId })

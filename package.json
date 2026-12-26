@@ -1,7 +1,7 @@
 {
   "name": "dsh-vscode-acp",
   "displayName": "DSH for VS Code (ACP)",
-  "version": "0.6.7",
+  "version": "0.6.8",
   "private": true,
   "type": "module",
   "description": "Native VS Code chat extension that drives DeepSeek Harness through the official ACP profile (dsh --profile acp).",
@@ -174,7 +174,7 @@
             "auto"
           ],
           "default": "ask",
-          "markdownDescription": "`ask`: every sandbox escalation shows an approval card. `allowSameKind`: after allowing a tool once, the same tool title is auto-allowed for the rest of that session. `auto`: **everything is allowed without asking** — must be chosen explicitly and shows a persistent warning banner."
+          "markdownDescription": "`ask`: every sandbox escalation shows an approval card. `allowSameKind`: after allowing a tool once, the same tool title is auto-allowed for the rest of that session. `auto`: **everything is allowed without asking** — must be chosen explicitly; the composer's ⚡ chip shows the warning colour while it is on."
         },
         "dshAcp.ideMcpPort": {
           "type": "number",

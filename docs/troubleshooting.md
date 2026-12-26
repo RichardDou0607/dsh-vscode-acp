@@ -74,8 +74,8 @@ Informational. Run `npm run contract` once against X; if all invariants hold, bu
 ## Permissions
 
 `ask` shows a card for every sandbox escalation. `allowSameKind` remembers allowed tool titles per
-session. `auto` allows everything without asking and keeps a warning banner visible — turn it off
-the moment you are done with the task that needed it.
+session. `auto` allows everything without asking (the ⚡ chip in the composer shows the warning
+colour while it is on) — turn it off the moment you are done with the task that needed it.
 
 ## After upgrading DSH
 

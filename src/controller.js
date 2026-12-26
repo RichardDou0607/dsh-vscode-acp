@@ -119,8 +119,6 @@ export class Controller {
       if (!e.affectsConfiguration('dshAcp.permissionMode')) return
       const mode = this.settings().permissionMode
       this.policy.setMode(mode)
-      if (mode === PERMISSION_MODE.AUTO) this.#setRuntime({ banner: { kind: 'warn', text: this.t('runtime.autoApprove') } })
-      else if (this.runtime.banner?.text === this.t('runtime.autoApprove')) this.#setRuntime({ banner: null })
       this.#broadcastSnapshot()
     })
   }
@@ -253,7 +251,6 @@ export class Controller {
       const features = await this.acp.initialize()
       const settings = this.settings()
       const banner = []
-      if (settings.permissionMode === PERMISSION_MODE.AUTO) banner.unshift(this.t('runtime.autoApprove'))
       const pinned = parseVersion(settings.pinVersion)
       if (this.resolved?.version && pinned && compareVersions(parseVersion(this.resolved.version), pinned) < 0) banner.push(this.t('runtime.pinNotice', { version: this.resolved.version, pin: settings.pinVersion }))
       if (this.mcp?.fellBack) banner.push(this.t('runtime.mcpPortFallback', { port: settings.ideMcpPort, actual: this.mcp.port }))
@@ -899,7 +896,7 @@ export class Controller {
     } catch (error) { const e = classifyError(error); this.log.warn(`set_config ${configId} failed: ${e.kind} ${e.message}`); this.#toast('error', userMessage(e, this.t)) }
   }
 
-  /** Composer "权限" picker: persist `dshAcp.permissionMode`; the config listener applies it (policy, banner, snapshot). */
+  /** Composer "权限" picker: persist `dshAcp.permissionMode`; the config listener applies it (policy, snapshot). */
   async setPermissionMode(mode) {
     if (!Object.values(PERMISSION_MODE).includes(mode)) return false
     await vscode.workspace.getConfiguration('dshAcp').update('permissionMode', mode, vscode.ConfigurationTarget.Global)
