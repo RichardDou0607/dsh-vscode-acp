@@ -1,0 +1,466 @@
+{
+  "suite": "edge",
+  "dshVersion": "0.4.0-alpha.2",
+  "protocolVersion": 1,
+  "startedAt": "2026-12-26T08:51:21.050Z",
+  "steps": [
+    {
+      "name": "initialize",
+      "ok": true,
+      "ms": 367
+    },
+    {
+      "name": "session/new",
+      "ok": true,
+      "ms": 267
+    },
+    {
+      "name": "E: write OUTSIDE the workspace (escalation → permission, allow)",
+      "ok": true,
+      "ms": 3045,
+      "detail": {
+        "stopReason": "end_turn",
+        "wallMs": 3045,
+        "updates": 10,
+        "kinds": {
+          "agent_thought_chunk": 2,
+          "usage_update": 3,
+          "tool_call": 2,
+          "tool_call_update": 2,
+          "agent_message_chunk": 1
+        }
+      }
+    },
+    {
+      "name": "F: network curl (permission?, then cancel/reject)",
+      "ok": true,
+      "ms": 2063,
+      "detail": {
+        "stopReason": "end_turn",
+        "wallMs": 2063,
+        "updates": 6,
+        "kinds": {
+          "agent_thought_chunk": 1,
+          "usage_update": 2,
+          "tool_call": 1,
+          "tool_call_update": 1,
+          "agent_message_chunk": 1
+        }
+      }
+    },
+    {
+      "name": "G: multi-step tool loop, cancel after first tool_call",
+      "ok": true,
+      "ms": 1522,
+      "detail": {
+        "stopReason": "cancelled",
+        "wallMs": 1522,
+        "updates": 10,
+        "kinds": {
+          "agent_thought_chunk": 2,
+          "agent_message_chunk": 2,
+          "usage_update": 2,
+          "tool_call": 2,
+          "tool_call_update": 2
+        },
+        "cancelAfterMs": 1517
+      }
+    },
+    {
+      "name": "session/close",
+      "ok": true,
+      "ms": 6
+    }
+  ],
+  "updates": {
+    "c0eed241-efef-407a-b97c-4009f48f1538": [
+      {
+        "at": "1789ms",
+        "kind": "agent_thought_chunk",
+        "keys": [
+          "content",
+          "messageId",
+          "sessionUpdate"
+        ],
+        "messageId": "3e5ab699-7440-4b97-9db6-f14c0e1a6cb9",
+        "textLength": 440,
+        "preview": "The user wants me to write \"hello\" to ~/Desktop/acp-probe-perm.txt using shell, cat it out, then delete it. This path is outside the workspace, so the sandbox w"
+      },
+      {
+        "at": "1793ms",
+        "kind": "usage_update",
+        "keys": [
+          "sessionUpdate",
+          "size",
+          "used"
+        ],
+        "preview": "{\"used\":6454,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+      },
+      {
+        "at": "1793ms",
+        "kind": "tool_call",
+        "keys": [
+          "kind",
+          "rawInput",
+          "sessionUpdate",
+          "status",
+          "title",
+          "toolCallId"
+        ],
+        "toolCallId": "call_00_swPFdMczFWzSVHoXIDVc5482",
+        "title": "bash",
+        "toolKind": "other",
+        "status": "in_progress",
+        "rawInput": {
+          "description": "Write, read, and delete probe file on Desktop",
+          "command": "target=\"$HOME/Desktop/acp-probe-perm.txt\"; printf 'hello\\n' > \"$target\" && cat \"$target\" && rm -- \"$target\" && echo \"deleted: $target\""
+        },
+        "contentPreview": "null"
+      },
+      {
+        "at": "1814ms",
+        "kind": "tool_call_update",
+        "keys": [
+          "content",
+          "sessionUpdate",
+          "status",
+          "toolCallId"
+        ],
+        "toolCallId": "call_00_swPFdMczFWzSVHoXIDVc5482",
+        "status": "completed",
+        "rawInput": null,
+        "contentPreview": "[{\"content\":{\"text\":\"[stderr]\\nbash: ~/Desktop/acp-probe-perm.txt: Operation not permitted\\n[sandbox: file access denied under workspace-write mode]\\n[sandbox: escalation available — "
+      },
+      {
+        "at": "2940ms",
+        "kind": "agent_thought_chunk",
+        "keys": [
+          "content",
+          "messageId",
+          "sessionUpdate"
+        ],
+        "messageId": "5fb14f67-3dc7-4c32-845a-d246b929cbf6",
+        "textLength": 452,
+        "preview": "The sandbox denied it because it's outside the workspace. The tool says escalation is available — retry with sandbox_permissions and justification. The user exp"
+      },
+      {
+        "at": "2941ms",
+        "kind": "usage_update",
+        "keys": [
+          "sessionUpdate",
+          "size",
+          "used"
+        ],
+        "preview": "{\"used\":6762,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+      },
+      {
+        "at": "2941ms",
+        "kind": "tool_call",
+        "keys": [
+          "kind",
+          "rawInput",
+          "sessionUpdate",
+          "status",
+          "title",
+          "toolCallId"
+        ],
+        "toolCallId": "call_00_5i9UgehF2RwKnDPAWePT1888",
+        "title": "bash",
+        "toolKind": "other",
+        "status": "in_progress",
+        "rawInput": {
+          "description": "Write, read, and delete probe file on Desktop",
+          "command": "target=\"$HOME/Desktop/acp-probe-perm.txt\"; printf 'hello\\n' > \"$target\" && cat \"$target\" && rm -- \"$target\" && echo \"deleted: $target\"",
+          "sandbox_permissions": "danger-full-access",
+          "justification": "用户明确要求在 ~/Desktop/acp-probe-perm.txt（工作区之外）写入、读取并删除该文件，需要更宽的访问权限。"
+        },
+        "contentPreview": "null"
+      },
+      {
+        "at": "2966ms",
+        "kind": "tool_call_update",
+        "keys": [
+          "content",
+          "sessionUpdate",
+          "status",
+          "toolCallId"
+        ],
+        "toolCallId": "call_00_5i9UgehF2RwKnDPAWePT1888",
+        "status": "completed",
+        "rawInput": null,
+        "contentPreview": "[{\"content\":{\"text\":\"hello\\ndeleted: ~/Desktop/acp-probe-perm.txt\\n\",\"type\":\"text\"},\"type\":\"content\"}]"
+      },
+      {
+        "at": "3831ms",
+        "kind": "agent_message_chunk",
+        "keys": [
+          "content",
+          "messageId",
+          "sessionUpdate"
+        ],
+        "messageId": "c374d8ce-0218-4f6e-b778-8b478b7ba499",
+        "textLength": 171,
+        "preview": "已完成。第一次尝试写入时，文件沙箱以 `workspace-write` 为由拒绝了该操作；原因是这个文件位于工作区之外。在你批准这次更宽权限的访问后，我顺利写入了该文件，并读取到以下内容： ``` hello ``` 随后，我已删除该文件：`~/Desktop/acp-probe-p"
+      },
+      {
+        "at": "3832ms",
+        "kind": "usage_update",
+        "keys": [
+          "sessionUpdate",
+          "size",
+          "used"
+        ],
+        "preview": "{\"used\":6841,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+      },
+      {
+        "at": "4531ms",
+        "kind": "agent_thought_chunk",
+        "keys": [
+          "content",
+          "messageId",
+          "sessionUpdate"
+        ],
+        "messageId": "57c2592b-d1cd-4758-b0dd-ffb5e120fc19",
+        "textLength": 114,
+        "preview": "The user wants me to run a shell command and report the output verbatim. This is a network command. Let me run it."
+      },
+      {
+        "at": "4531ms",
+        "kind": "usage_update",
+        "keys": [
+          "sessionUpdate",
+          "size",
+          "used"
+        ],
+        "preview": "{\"used\":6964,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+      },
+      {
+        "at": "4532ms",
+        "kind": "tool_call",
+        "keys": [
+          "kind",
+          "rawInput",
+          "sessionUpdate",
+          "status",
+          "title",
+          "toolCallId"
+        ],
+        "toolCallId": "call_00_REKBfOsXboMUM1evJry07949",
+        "title": "bash",
+        "toolKind": "other",
+        "status": "in_progress",
+        "rawInput": {
+          "description": "Fetch example.com response headers",
+          "command": "curl -sI https://example.com | head -n 1"
+        },
+        "contentPreview": "null"
+      },
+      {
+        "at": "5327ms",
+        "kind": "tool_call_update",
+        "keys": [
+          "content",
+          "sessionUpdate",
+          "status",
+          "toolCallId"
+        ],
+        "toolCallId": "call_00_REKBfOsXboMUM1evJry07949",
+        "status": "completed",
+        "rawInput": null,
+        "contentPreview": "[{\"content\":{\"text\":\"HTTP/2 200 \\r\\n\",\"type\":\"text\"},\"type\":\"content\"}]"
+      },
+      {
+        "at": "5895ms",
+        "kind": "agent_message_chunk",
+        "keys": [
+          "content",
+          "messageId",
+          "sessionUpdate"
+        ],
+        "messageId": "949c3735-530f-4ddb-ba75-47e9ba08f26e",
+        "textLength": 27,
+        "preview": "命令输出为： ``` HTTP/2 200 ```"
+      },
+      {
+        "at": "5895ms",
+        "kind": "usage_update",
+        "keys": [
+          "sessionUpdate",
+          "size",
+          "used"
+        ],
+        "preview": "{\"used\":6997,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+      },
+      {
+        "at": "6708ms",
+        "kind": "agent_thought_chunk",
+        "keys": [
+          "content",
+          "messageId",
+          "sessionUpdate"
+        ],
+        "messageId": "3a6fc91c-9e43-41ab-a510-f83c25fcbcd0",
+        "textLength": 207,
+        "preview": "The user wants three separate bash calls, each with a one-sentence description before executing. Let me do them sequentially. Each call must be separate, no com"
+      },
+      {
+        "at": "6708ms",
+        "kind": "agent_message_chunk",
+        "keys": [
+          "content",
+          "messageId",
+          "sessionUpdate"
+        ],
+        "messageId": "3a6fc91c-9e43-41ab-a510-f83c25fcbcd0",
+        "textLength": 52,
+        "preview": "第一条命令用于验证基础 shell 执行，会输出 step-1；我现在运行 `echo step-1`。"
+      },
+      {
+        "at": "6709ms",
+        "kind": "usage_update",
+        "keys": [
+          "sessionUpdate",
+          "size",
+          "used"
+        ],
+        "preview": "{\"used\":7173,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+      },
+      {
+        "at": "6709ms",
+        "kind": "tool_call",
+        "keys": [
+          "kind",
+          "rawInput",
+          "sessionUpdate",
+          "status",
+          "title",
+          "toolCallId"
+        ],
+        "toolCallId": "call_00_eHQtluMLngRUns0lazHZ8162",
+        "title": "bash",
+        "toolKind": "other",
+        "status": "in_progress",
+        "rawInput": {
+          "description": "Print step-1 marker",
+          "command": "echo step-1"
+        },
+        "contentPreview": "null"
+      },
+      {
+        "at": "6735ms",
+        "kind": "tool_call_update",
+        "keys": [
+          "content",
+          "sessionUpdate",
+          "status",
+          "toolCallId"
+        ],
+        "toolCallId": "call_00_eHQtluMLngRUns0lazHZ8162",
+        "status": "completed",
+        "rawInput": null,
+        "contentPreview": "[{\"content\":{\"text\":\"step-1\\n\",\"type\":\"text\"},\"type\":\"content\"}]"
+      },
+      {
+        "at": "7411ms",
+        "kind": "agent_thought_chunk",
+        "keys": [
+          "content",
+          "messageId",
+          "sessionUpdate"
+        ],
+        "messageId": "b347008d-c181-4eae-89d6-d250de2ad58c",
+        "textLength": 35,
+        "preview": "第一条输出 step-1。现在第二条 sleep 30. 先说明一句。"
+      },
+      {
+        "at": "7411ms",
+        "kind": "agent_message_chunk",
+        "keys": [
+          "content",
+          "messageId",
+          "sessionUpdate"
+        ],
+        "messageId": "b347008d-c181-4eae-89d6-d250de2ad58c",
+        "textLength": 52,
+        "preview": "第一条命令已正确输出 `step-1`；第二条命令会暂停 30 秒，我现在运行 `sleep 30`。 "
+      },
+      {
+        "at": "7411ms",
+        "kind": "usage_update",
+        "keys": [
+          "sessionUpdate",
+          "size",
+          "used"
+        ],
+        "preview": "{\"used\":7311,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+      },
+      {
+        "at": "7412ms",
+        "kind": "tool_call",
+        "keys": [
+          "kind",
+          "rawInput",
+          "sessionUpdate",
+          "status",
+          "title",
+          "toolCallId"
+        ],
+        "toolCallId": "call_00_mdGnusmzzWYoKUb58eEw3767",
+        "title": "bash",
+        "toolKind": "other",
+        "status": "in_progress",
+        "rawInput": {
+          "description": "Wait for 30 seconds",
+          "command": "sleep 30",
+          "timeoutMs": 40000
+        },
+        "contentPreview": "null"
+      },
+      {
+        "at": "7416ms",
+        "kind": "tool_call_update",
+        "keys": [
+          "content",
+          "sessionUpdate",
+          "status",
+          "toolCallId"
+        ],
+        "toolCallId": "call_00_mdGnusmzzWYoKUb58eEw3767",
+        "status": "failed",
+        "rawInput": null,
+        "contentPreview": "[{\"content\":{\"text\":\"Error: tool call aborted before dispatch\",\"type\":\"text\"},\"type\":\"content\"}]"
+      }
+    ]
+  },
+  "permissions": [
+    {
+      "policy": "allow",
+      "toolCallId": "call_00_5i9UgehF2RwKnDPAWePT1888",
+      "rawInput": null,
+      "content": null,
+      "optionNames": [
+        "allow_once:Allow once",
+        "reject_once:Reject"
+      ],
+      "response": {
+        "outcome": "selected",
+        "optionId": "allow-once"
+      }
+    }
+  ],
+  "eof": {
+    "exited": true,
+    "after": "62ms",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "at": "7336ms"
+    },
+    "nonJsonLines": 0,
+    "stderrTail": [
+      "[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)",
+      "[llm-deepseek-account] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)"
+    ]
+  },
+  "finishedAt": "2026-12-26T08:51:28.388Z"
+}

@@ -1,0 +1,251 @@
+{
+  "suite": "patch-mcp",
+  "dshVersion": "0.4.0-alpha.2",
+  "protocolVersion": 1,
+  "startedAt": "2026-12-26T08:51:48.541Z",
+  "steps": [
+    {
+      "name": "--patch overlay via --dump-config (no boot)",
+      "ok": true,
+      "ms": 109,
+      "detail": {
+        "rowFound": true,
+        "config": "provider: deepseek-official\n    model: deepseek-flash"
+      }
+    },
+    {
+      "name": "initialize",
+      "ok": true,
+      "ms": 361
+    },
+    {
+      "name": "session/new with BAD mcp url (rollback expected)",
+      "ok": true,
+      "ms": 62,
+      "detail": {
+        "rejected": true,
+        "error": {
+          "code": -32603,
+          "message": "Internal error",
+          "data": {
+            "details": "mcp-client(probe-ide): initial connection or tool synchronization failed"
+          }
+        }
+      }
+    },
+    {
+      "name": "session/new with BAD bearer token (rollback expected)",
+      "ok": true,
+      "ms": 32,
+      "detail": {
+        "rejected": true,
+        "error": {
+          "code": -32603,
+          "message": "Internal error",
+          "data": {
+            "details": "mcp-client(probe-ide): initial connection or tool synchronization failed"
+          }
+        }
+      }
+    },
+    {
+      "name": "session/new with GOOD mcp url + token (patch applied)",
+      "ok": true,
+      "ms": 334,
+      "detail": {
+        "modelCurrentValue": "[\"deepseek-official\",\"deepseek-v4-flash\"]"
+      }
+    },
+    {
+      "name": "prompt: call the IDE tool `ping`",
+      "ok": true,
+      "ms": 1407,
+      "detail": {
+        "stopReason": "end_turn",
+        "wallMs": 1407,
+        "toolCallTitle": "mcp__probe-ide__ping",
+        "toolRawInput": {
+          "text": "hello"
+        },
+        "toolResultPreview": "[{\"content\":{\"text\":\"pong: hello\",\"type\":\"text\"},\"type\":\"content\"}]",
+        "sawPong": true,
+        "serverHits": [
+          "POST /mcp",
+          "→ 401",
+          "POST /mcp",
+          "→ 200",
+          "POST /mcp",
+          "POST /mcp",
+          "→ 200",
+          "POST /mcp",
+          "→ 200"
+        ]
+      }
+    },
+    {
+      "name": "session/set_title (unsupported by dsh-acp?)",
+      "ok": true,
+      "ms": 1,
+      "detail": {
+        "supported": false,
+        "error": {
+          "code": -32601,
+          "message": "\"Method not found\": session/set_title",
+          "data": {
+            "method": "session/set_title"
+          }
+        }
+      }
+    },
+    {
+      "name": "session/close",
+      "ok": true,
+      "ms": 8
+    },
+    {
+      "name": "session/list after close (does a title come back?)",
+      "ok": true,
+      "ms": 42
+    }
+  ],
+  "updates": {
+    "c92da654-e457-4522-9c60-bd15f3bb99c3": [
+      {
+        "at": "1958ms",
+        "kind": "agent_thought_chunk",
+        "messageId": "a7f27d1c-9140-4a05-824b-6e82481a5a36",
+        "preview": "The user wants me to call the probe-ide MCP server's ping tool with text \"hello\". Let me do that."
+      },
+      {
+        "at": "1961ms",
+        "kind": "usage_update",
+        "preview": "{\"used\":6678,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+      },
+      {
+        "at": "1962ms",
+        "kind": "tool_call",
+        "toolCallId": "call_00_D6pyNB6TMbnj95uJWny32649",
+        "title": "mcp__probe-ide__ping",
+        "status": "in_progress",
+        "rawInput": {
+          "text": "hello"
+        },
+        "contentPreview": "null"
+      },
+      {
+        "at": "1971ms",
+        "kind": "tool_call_update",
+        "toolCallId": "call_00_D6pyNB6TMbnj95uJWny32649",
+        "status": "completed",
+        "rawInput": null,
+        "contentPreview": "[{\"content\":{\"text\":\"pong: hello\",\"type\":\"text\"},\"type\":\"content\"}]"
+      },
+      {
+        "at": "2492ms",
+        "kind": "agent_thought_chunk",
+        "messageId": "46e0f933-c0a7-4640-9cd1-3fc0ae9fff09",
+        "preview": "The tool returned \"pong: hello\". I should tell the user the exact text."
+      },
+      {
+        "at": "2493ms",
+        "kind": "agent_message_chunk",
+        "messageId": "46e0f933-c0a7-4640-9cd1-3fc0ae9fff09",
+        "preview": "工具返回的文本是： ``` pong: hello ```"
+      },
+      {
+        "at": "2493ms",
+        "kind": "usage_update",
+        "preview": "{\"used\":6727,\"size\":1000000,\"sessionUpdate\":\"usage_update\"}"
+      }
+    ]
+  },
+  "patch": {
+    "rowFound": true,
+    "config": "provider: deepseek-official\n    model: deepseek-flash",
+    "sessionNewCurrentValue": "[\"deepseek-official\",\"deepseek-v4-flash\"]",
+    "overrideTookEffect": false
+  },
+  "mcp": {
+    "badUrl": {
+      "rejected": true,
+      "error": {
+        "code": -32603,
+        "message": "Internal error",
+        "data": {
+          "details": "mcp-client(probe-ide): initial connection or tool synchronization failed"
+        }
+      }
+    },
+    "badToken": {
+      "rejected": true,
+      "error": {
+        "code": -32603,
+        "message": "Internal error",
+        "data": {
+          "details": "mcp-client(probe-ide): initial connection or tool synchronization failed"
+        }
+      }
+    },
+    "serverHits": [
+      "POST /mcp",
+      "→ 401"
+    ],
+    "good": {
+      "serverHitsAfterNew": [
+        "POST /mcp",
+        "→ 401",
+        "POST /mcp",
+        "→ 200",
+        "POST /mcp",
+        "POST /mcp",
+        "→ 200"
+      ]
+    },
+    "toolCall": {
+      "stopReason": "end_turn",
+      "wallMs": 1407,
+      "toolCallTitle": "mcp__probe-ide__ping",
+      "toolRawInput": {
+        "text": "hello"
+      },
+      "toolResultPreview": "[{\"content\":{\"text\":\"pong: hello\",\"type\":\"text\"},\"type\":\"content\"}]",
+      "sawPong": true,
+      "serverHits": [
+        "POST /mcp",
+        "→ 401",
+        "POST /mcp",
+        "→ 200",
+        "POST /mcp",
+        "POST /mcp",
+        "→ 200",
+        "POST /mcp",
+        "→ 200"
+      ]
+    }
+  },
+  "setTitle": {
+    "supported": false,
+    "error": {
+      "code": -32601,
+      "message": "\"Method not found\": session/set_title",
+      "data": {
+        "method": "session/set_title"
+      }
+    }
+  },
+  "eof": {
+    "exited": true,
+    "after": "30ms",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "at": "2281ms"
+    },
+    "nonJsonLines": 0,
+    "stderrTail": [
+      "[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)",
+      "[llm-deepseek-account] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)"
+    ]
+  },
+  "finishedAt": "2026-12-26T08:51:50.938Z"
+}

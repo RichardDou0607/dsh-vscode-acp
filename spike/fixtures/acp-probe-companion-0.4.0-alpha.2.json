@@ -1,0 +1,206 @@
+{
+  "suite": "companion",
+  "dshVersion": "0.4.0-alpha.2",
+  "protocolVersion": 1,
+  "startedAt": "2026-12-26T08:52:38.060Z",
+  "steps": [
+    {
+      "name": "derive profile vscode from acp + link companion bundle (isolated DSH_HOME)",
+      "ok": true,
+      "ms": 3684
+    },
+    {
+      "name": "bridge server on loopback + companion connects (hello → welcome)",
+      "ok": true,
+      "ms": 384
+    },
+    {
+      "name": "initialize",
+      "ok": true,
+      "ms": 176
+    },
+    {
+      "name": "session/new",
+      "ok": true,
+      "ms": 108
+    },
+    {
+      "name": "ask_user_question → forwarded to the bridge → answered → agent continues with the answer",
+      "ok": true,
+      "ms": 1630,
+      "detail": {
+        "requestId": "q-1",
+        "question": "Which color do you prefer?",
+        "options": [
+          "Red",
+          "Green",
+          "Blue"
+        ],
+        "selected": "Green",
+        "askToolCalls": 1,
+        "toolUpdatesCompleted": true,
+        "replyMentionsAnswer": true,
+        "stopReason": "end_turn",
+        "reply": "你选择了绿色。"
+      }
+    },
+    {
+      "name": "files written during a turn (bash AND file tool) → changes forwarded at turn/end",
+      "ok": true,
+      "ms": 2352,
+      "detail": {
+        "stopReason": "end_turn",
+        "changesMessages": 1,
+        "files": [
+          "modified:bash-made.txt",
+          "modified:tool-made.txt"
+        ]
+      }
+    },
+    {
+      "name": "session/close",
+      "ok": true,
+      "ms": 6
+    }
+  ],
+  "bridge": {
+    "url": "ws://127.0.0.1:55689/bridge",
+    "received": {
+      "questions": 1,
+      "changes": 1,
+      "connections": 1
+    },
+    "lastChanges": {
+      "type": "changes",
+      "sessionId": "641ca550-919a-40d8-a7bf-78913045ab37",
+      "seq": 45,
+      "files": [
+        {
+          "path": "bash-made.txt",
+          "display": "bash-made.txt",
+          "kind": "modified"
+        },
+        {
+          "path": "tool-made.txt",
+          "display": "tool-made.txt",
+          "kind": "modified"
+        }
+      ]
+    }
+  },
+  "updates": {
+    "641ca550-919a-40d8-a7bf-78913045ab37": [
+      {
+        "at": "5127ms",
+        "kind": "agent_thought_chunk",
+        "messageId": "5597261e-6410-4eac-b7e9-e23effd54614",
+        "preview": "We need call ask_user_question exactly as specified."
+      },
+      {
+        "at": "5131ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "5131ms",
+        "kind": "tool_call",
+        "toolCallId": "call_00_orimyxGX8lVGwfQu1SOe7938",
+        "title": "ask_user_question",
+        "status": "in_progress",
+        "contentPreview": "null"
+      },
+      {
+        "at": "5157ms",
+        "kind": "tool_call_update",
+        "toolCallId": "call_00_orimyxGX8lVGwfQu1SOe7938",
+        "status": "completed",
+        "contentPreview": "[{\"content\":{\"text\":\"{\\\"answers\\\":[{\\\"id\\\":\\\"color\\\",\\\"selected\\\":[\\\"Green\\\"]}]}\",\"type\":\"text\"},\"type\":\"content\"}]"
+      },
+      {
+        "at": "6142ms",
+        "kind": "agent_message_chunk",
+        "messageId": "69b142f3-ec5e-41fb-bdd2-d2254c2b3ff6",
+        "preview": "你选择了绿色。"
+      },
+      {
+        "at": "6143ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "7181ms",
+        "kind": "agent_thought_chunk",
+        "messageId": "c8df0fce-215e-4c1a-8336-d87324d25584",
+        "preview": "We need execute bash create bash-made.txt hello. Then write tool-made.txt world. Need only reply done. Check bash result exit code. We have file policy workspac"
+      },
+      {
+        "at": "7182ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "7182ms",
+        "kind": "tool_call",
+        "toolCallId": "call_00_l3GrMxxJ5i5vnpeCNoxy5477",
+        "title": "bash",
+        "status": "in_progress",
+        "contentPreview": "null"
+      },
+      {
+        "at": "7212ms",
+        "kind": "tool_call_update",
+        "toolCallId": "call_00_l3GrMxxJ5i5vnpeCNoxy5477",
+        "status": "completed",
+        "contentPreview": "[{\"content\":{\"text\":\"(no output)\",\"type\":\"text\"},\"type\":\"content\"}]"
+      },
+      {
+        "at": "7884ms",
+        "kind": "agent_thought_chunk",
+        "messageId": "3a8036b2-5b53-4b86-9fc8-171ad94dcd11",
+        "preview": "Now write file."
+      },
+      {
+        "at": "7885ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "7885ms",
+        "kind": "tool_call",
+        "toolCallId": "call_00_kp0WPkSBZ24AxG4seFUB9635",
+        "title": "write",
+        "status": "in_progress",
+        "contentPreview": "null"
+      },
+      {
+        "at": "7900ms",
+        "kind": "tool_call_update",
+        "toolCallId": "call_00_kp0WPkSBZ24AxG4seFUB9635",
+        "status": "completed",
+        "contentPreview": "[{\"content\":{\"text\":\"<path>~/Desktop/插件工厂/dsh-vscode-acp/spike/workspace/tool-made.txt</path>\\n<type>file</type>\\n<content>\\nUpdated file\\n</co"
+      },
+      {
+        "at": "8495ms",
+        "kind": "agent_message_chunk",
+        "messageId": "d115f7ba-c0f8-417c-b1d5-cf9dbb15f2e6",
+        "preview": "done"
+      },
+      {
+        "at": "8496ms",
+        "kind": "usage_update"
+      }
+    ]
+  },
+  "eof": {
+    "exited": true,
+    "after": "49ms",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "at": "4702ms"
+    },
+    "nonJsonLines": 0,
+    "stderrTail": [
+      "[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)",
+      "[llm-deepseek-account] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)"
+    ]
+  },
+  "isolatedHomeRemoved": true,
+  "finishedAt": "2026-12-26T08:52:46.454Z"
+}
