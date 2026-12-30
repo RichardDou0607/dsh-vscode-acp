@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { resolveRuntime, parseVersion, compareVersions, which, desktopCliPath, splitCommandLine, splitSettingCommand, DEFAULT_PIN } from '../../src/runtime/resolver.js'
+import { join, delimiter } from 'node:path'
+import { resolveRuntime, parseVersion, compareVersions, which, desktopCliPath, desktopCliCandidates, desktopInstallDirs, parseUninstallSearch, parseInstallDir, versionCommand, splitCommandLine, splitSettingCommand, DEFAULT_PIN } from '../../src/runtime/resolver.js'
 import { childEnv, sensitiveNames } from '../../src/runtime/env.js'
 import { redact, describeError, createLogger } from '../../src/log.js'
 
@@ -31,6 +31,102 @@ test('compareVersions orders release above prerelease and by major/minor/patch',
 test('desktopCliPath knows the macOS launcher location', () => {
   assert.equal(desktopCliPath('darwin'), '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh')
   assert.equal(desktopCliPath('freebsd'), null)
+})
+
+test('desktopCliCandidates / desktopCliPath on Windows list every standard install dir (per-user both spellings, then per-machine) as dsh.cmd', () => {
+  const home = 'C:\\Users\\u'
+  const env = { LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local', ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)' }
+  const rel = join('resources', 'runtime', 'cli', 'bin', 'dsh.cmd')
+  const list = desktopCliCandidates('win32', home, env)
+  assert.deepEqual(list, [
+    join('C:\\Users\\u\\AppData\\Local', 'Programs', 'deepseek-harness', rel),
+    join('C:\\Users\\u\\AppData\\Local', 'Programs', 'DeepSeek Harness', rel),
+    join('C:\\Program Files', 'DeepSeek Harness', rel),
+    join('C:\\Program Files (x86)', 'DeepSeek Harness', rel),
+  ])
+  assert.equal(desktopCliPath('win32', home, env), list[0])
+  // Without LOCALAPPDATA / ProgramFiles the locations derive from the home drive.
+  assert.equal(desktopCliCandidates('win32', home, {})[0], join('C:\\Users\\u\\AppData\\Local', 'Programs', 'deepseek-harness', rel))
+  assert.equal(desktopCliPath('win32', home, {}), join('C:\\Users\\u\\AppData\\Local', 'Programs', 'deepseek-harness', rel))
+})
+
+// Verbatim `reg query` output of a per-user NSIS install into a custom directory (real machine, 2026-12-30).
+const REG_SEARCH = [
+  '',
+  'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\1bf39983-50d0-5fe0-9ef4-cece76f67c5e',
+  '    DisplayName    REG_SZ    DeepSeek Harness',
+  '    UninstallString    REG_SZ    "D:\\Deepseek Harness\\Uninstall DeepSeek Harness.exe" /currentuser',
+  '    DisplayIcon    REG_SZ    D:\\Deepseek Harness\\DeepSeek Harness.exe,0',
+  '    InstallLocation    REG_SZ    D:\\Deepseek Harness',
+  '',
+  'End of search: 5 match(es) found.',
+  '',
+].join('\r\n')
+const REG_EMPTY = '\r\nEnd of search: 0 match(es) found.\r\n'
+const REG_LOCATION = '\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\1bf39983-50d0-5fe0-9ef4-cece76f67c5e\r\n    InstallLocation    REG_SZ    D:\\Deepseek Harness\r\n'
+const REG_ICON = '\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\1bf39983-50d0-5fe0-9ef4-cece76f67c5e\r\n    DisplayIcon    REG_SZ    D:\\Deepseek Harness\\DeepSeek Harness.exe,0\r\n'
+
+test('parseUninstallSearch picks the key whose DisplayName is DeepSeek Harness; parseInstallDir reads InstallLocation, else the DisplayIcon folder', () => {
+  assert.deepEqual(parseUninstallSearch(REG_SEARCH), ['HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\1bf39983-50d0-5fe0-9ef4-cece76f67c5e'])
+  assert.deepEqual(parseUninstallSearch(REG_EMPTY), [])
+  assert.deepEqual(parseUninstallSearch('HKEY_LOCAL_MACHINE\\…\\Uninstall\\x\r\n    DisplayName    REG_SZ    Something Else\r\n'), [])
+  assert.equal(parseInstallDir(REG_LOCATION, ''), 'D:\\Deepseek Harness')
+  assert.equal(parseInstallDir('', REG_ICON), 'D:\\Deepseek Harness')
+  assert.equal(parseInstallDir('', ''), null)
+})
+
+test('desktopInstallDirs: Windows queries the Uninstall registry through reg.exe (HKCU then HKLM) and returns custom install dirs; other platforms do nothing', async () => {
+  const calls = []
+  const execFile = (file, args, _opts, cb) => {
+    calls.push([file, ...args])
+    const key = 'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\1bf39983-50d0-5fe0-9ef4-cece76f67c5e' // reg prints the full hive name
+    const out = args[0] === 'query' && args.length === 6 ? REG_SEARCH
+      : args[args.length - 2] === '/v' && args[args.length - 1] === 'InstallLocation' ? (args[1] === key ? REG_LOCATION : 'ERROR: The system was unable to find the specified registry key or value.')
+        : REG_ICON
+    setImmediate(() => cb(null, { stdout: out, stderr: '' }))
+  }
+  assert.deepEqual(await desktopInstallDirs({ platform: 'win32', execFile }), ['D:\\Deepseek Harness'])
+  assert.ok(calls.some((c) => c[0] === 'reg' && c[2].startsWith('HKCU\\') && c.includes('/s')), 'searches HKCU')
+  assert.ok(calls.some((c) => c[0] === 'reg' && c[2].startsWith('HKLM\\') && c.includes('/s')), 'searches HKLM too')
+  assert.deepEqual(await desktopInstallDirs({ platform: 'darwin', execFile }), [])
+})
+
+test('versionCommand runs a .cmd through the shell with the path quoted (a space in the install dir would otherwise split it); which on win32 splits PATH on ";"', async () => {
+  const spaced = 'D:\\DeepSeek Harness\\resources\\runtime\\cli\\bin\\dsh.cmd'
+  assert.deepEqual(versionCommand(spaced, ['--profile', 'acp'], 'win32'), { file: `"${spaced}" --profile acp`, args: [], shell: true })
+  assert.deepEqual(versionCommand('C:\\tools\\dsh.cmd', [], 'win32'), { file: 'C:\\tools\\dsh.cmd', args: [], shell: true })
+  assert.deepEqual(versionCommand(spaced, [], 'darwin'), { file: spaced, args: [], shell: false })
+  // A ";"-joined PATH is split per dir, and within a dir the candidates are dsh, dsh.cmd, dsh.exe, dsh.bat.
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-acp-which-win-'))
+  try {
+    const a = join(dir, 'a'); const b = join(dir, 'b')
+    for (const d of [a, b]) mkdirSync(d)
+    writeFileSync(join(a, 'dsh.cmd'), '@echo off\r\n')
+    writeFileSync(join(b, 'dsh.exe'), '')
+    assert.equal(await which('dsh', { platform: 'win32', env: { PATH: `${join(dir, 'missing')};${a};${b}` } }), join(a, 'dsh.cmd'))
+    assert.equal(await which('dsh', { platform: 'win32', env: { PATH: `${b};${a}` } }), join(b, 'dsh.exe'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('resolveRuntime on Windows: the desktop launcher is found in the registry-recorded install dir when no standard location exists', async () => {
+  const custom = 'D:\\Deepseek Harness\\resources\\runtime\\cli\\bin\\dsh.cmd'
+  const r = await resolveRuntime({ platform: 'win32', home: 'C:\\Users\\u', env: { LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local' } }, {
+    exists: async (p) => p === custom,
+    which: async () => null,
+    installDirs: async () => ['D:\\Deepseek Harness'],
+    runVersion: versionOf({ [custom]: '0.4.0-rc.2' }),
+  })
+  assert.equal(r.source, 'desktop')
+  assert.equal(r.command.path, custom)
+  assert.equal(r.version, '0.4.0-rc.2')
+  // Without the registry hit the desktop step is "not found" and npx is the last resort.
+  const miss = await resolveRuntime({ platform: 'win32', home: 'C:\\Users\\u', env: { LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local' } }, {
+    exists: no, which: async () => null, installDirs: async () => [], runVersion: versionOf({ 'npx.cmd': '0.4.0-rc.2' }),
+  })
+  assert.equal(miss.source, 'npx')
+  assert.deepEqual(miss.attempts.map((a) => a.source), ['path', 'desktop'])
 })
 
 test('childEnv drops ELECTRON_RUN_AS_NODE and VSCODE_* but keeps credentials (D-13, revised D-10)', () => {
@@ -181,12 +277,15 @@ test('which returns the first executable `dsh` on PATH and null when none', asyn
   try {
     const a = join(dir, 'a'); const b = join(dir, 'b'); const c = join(dir, 'c')
     for (const d of [a, b, c]) mkdirSync(d)
-    for (const d of [a, b]) { writeFileSync(join(d, 'dsh'), '#!/bin/sh\n'); chmodSync(join(d, 'dsh'), 0o755) }
-    writeFileSync(join(c, 'dsh'), '#!/bin/sh\n') // readable but not executable → ignored
-    const first = await which('dsh', { platform: 'linux', env: { PATH: `${join(dir, 'missing')}:${c}:${a}:${b}` } })
-    assert.equal(first, join(a, 'dsh'))
-    assert.equal(await which('dsh', { platform: 'linux', env: { PATH: c } }), null)
-    assert.equal(await which('dsh', { platform: 'linux', env: {} }), null)
+    const win32 = process.platform === 'win32'
+    // Windows has no exec bit: the extension marks an executable there (and `which` also accepts .cmd/.exe/.bat).
+    const name = win32 ? 'dsh.cmd' : 'dsh'
+    for (const d of [a, b]) { writeFileSync(join(d, name), '#!/bin/sh\n'); chmodSync(join(d, name), 0o755) }
+    if (!win32) writeFileSync(join(c, 'dsh'), '#!/bin/sh\n') // readable but not executable → ignored (POSIX only)
+    const first = await which('dsh', { env: { PATH: [join(dir, 'missing'), c, a, b].join(delimiter) } })
+    assert.equal(first, join(a, name))
+    if (!win32) assert.equal(await which('dsh', { env: { PATH: c } }), null)
+    assert.equal(await which('dsh', { env: {} }), null)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
