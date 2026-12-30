@@ -12,7 +12,7 @@
  * counted, and reported through `pollution` / `pollution-warning` so a banner can say
  * "runtime output is polluted" instead of the transport silently dying.
  */
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { Transform, Writable } from 'node:stream'
 import { childEnv } from './env.js'
@@ -34,6 +34,43 @@ export const EOF_GRACE_MS = 15_000
 export function spawnOptions(path, base, platform = process.platform) {
   const viaShell = platform === 'win32' && /\.(cmd|bat)$/i.test(String(path ?? ''))
   return { cwd: base.cwd, stdio: ['pipe', 'pipe', 'pipe'], env: base.env, windowsHide: true, ...(viaShell ? { shell: true } : {}) }
+}
+
+/**
+ * The `file` / `args` to pass to spawn for a runtime command. With `shell: true` Node joins them into one
+ * command line verbatim, so a launcher path with spaces (`D:\DeepSeek Harness\…\dsh.cmd`) must be quoted or
+ * cmd.exe cuts it at the first space; arguments are quoted the same way when they contain whitespace.
+ * @param {string} path
+ * @param {string[]} args
+ * @param {NodeJS.Platform} [platform]
+ * @returns {{ file: string, args: string[] }}
+ */
+export function shellCommand(path, args = [], platform = process.platform) {
+  const viaShell = platform === 'win32' && /\.(cmd|bat)$/i.test(String(path ?? ''))
+  if (!viaShell) return { file: path, args }
+  // With `shell: true` Node joins file + args into one command line without escaping (DEP0190 warns about
+  // passing args that way), so the whole line is built here, token by token quoted, and handed over as a
+  // single `file` with no `args`; cmd.exe /s then strips the outer quotes Node adds around it.
+  const q = (token) => { const s = String(token); return /^\s*".*"\s*$/.test(s) || !/\s/.test(s) ? s : `"${s}"` }
+  return { file: [q(path), ...args.map(q)].join(' '), args: [] }
+}
+
+/**
+ * Kill a runtime child. On Windows `child.kill()` only reaches the direct child — for a `.cmd` launcher
+ * that is cmd.exe, and the Electron runtime underneath would be orphaned — so `taskkill /T /F` takes the
+ * whole tree. Elsewhere the signal is sent as given.
+ * @param {import('node:child_process').ChildProcess} child
+ * @param {NodeJS.Signals} signal
+ * @param {NodeJS.Platform} [platform]
+ * @returns {void}
+ */
+export function killRuntime(child, signal = 'SIGTERM', platform = process.platform) {
+  if (platform === 'win32') {
+    if (child.pid) execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 10_000 }, () => {})
+    try { child.kill(signal) } catch { /* already gone */ }
+    return
+  }
+  try { child.kill(signal) } catch { /* already gone */ }
 }
 
 /** Line splitter that drops non-JSON lines and counts them (D-9). */
@@ -112,7 +149,8 @@ export class ProcessManager extends EventEmitter {
     this.state = this.attempt === 0 ? 'starting' : 'reconnecting'
     const { path, args = [] } = this.command
     this.log.info(`spawn #${this.attempt}: ${path} ${args.join(' ')}`)
-    const child = this.spawnImpl(path, args, spawnOptions(path, { cwd: this.cwd, env: this.env }, this.platform))
+    const { file, args: argv } = shellCommand(path, args, this.platform)
+    const child = this.spawnImpl(file, argv, spawnOptions(path, { cwd: this.cwd, env: this.env }, this.platform))
     this.child = child
     child.stderr?.on('data', (chunk) => { this.stderrTail = (this.stderrTail + chunk.toString('utf8')).slice(-4_000) })
 
@@ -213,8 +251,8 @@ export class ProcessManager extends EventEmitter {
       try { child.stdin.end() } catch (e) { this.log.debug('stdin end:', e.message) }
       const timer = setTimeout(() => {
         this.log.warn(`runtime did not exit within ${this.eofGraceMs}ms → SIGTERM`)
-        try { child.kill('SIGTERM') } catch (e) { this.log.debug('SIGTERM:', e.message) }
-        setTimeout(() => { try { child.kill('SIGKILL') } catch (e) { this.log.debug('SIGKILL:', e.message) } }, 2_000).unref?.()
+        killRuntime(child, 'SIGTERM', this.platform)
+        setTimeout(() => killRuntime(child, 'SIGKILL', this.platform), 2_000).unref?.()
       }, this.eofGraceMs)
       timer.unref?.()
       settled.then((info) => { clearTimeout(timer); resolve(info) })

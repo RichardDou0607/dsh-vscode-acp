@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
-import { ProcessManager, JsonLineFilter } from '../../src/runtime/process.js'
+import { ProcessManager, JsonLineFilter, shellCommand, spawnOptions } from '../../src/runtime/process.js'
 import { createLogger } from '../../src/log.js'
 
 const fakeAgent = fileURLToPath(new URL('./fake-agent.mjs', import.meta.url))
@@ -86,12 +86,29 @@ test('pollution-warning fires once when the threshold is crossed', async () => {
   const pm = manager({ FAKE_POLLUTE: '1' }, { pollutionThreshold: 1 })
   const warnings = []
   pm.on('pollution-warning', (w) => warnings.push(w))
-  const streaming = until(pm, 'stream')
-  pm.start()
-  await streaming
-  await new Promise((r) => setTimeout(r, 100))
-  assert.deepEqual(warnings, [{ count: 1, threshold: 1 }])
-  await pm.stop()
+  try {
+    pm.start()
+    await until(pm, 'stream')
+    // The stray line is written by the child at startup, which on Windows (slower process
+    // creation, Defender scans) can take well over 100 ms after `stream` fires: wait for it.
+    await until(pm, 'pollution-warning', 10_000)
+    await new Promise((r) => setTimeout(r, 100)) // no second warning for the single stray line
+    assert.deepEqual(warnings, [{ count: 1, threshold: 1 }])
+  } finally {
+    await pm.stop()
+  }
+})
+
+test('shellCommand quotes a .cmd launcher path (and spaced args) for the cmd.exe command line; other commands pass through', () => {
+  const spaced = 'D:\\DeepSeek Harness\\resources\\runtime\\cli\\bin\\dsh.cmd'
+  // One quoted command line in `file`, no `args` (DEP0190: args are not escaped under shell: true).
+  assert.deepEqual(shellCommand(spaced, ['--profile', 'acp'], 'win32'), { file: `"${spaced}" --profile acp`, args: [] })
+  assert.deepEqual(shellCommand(spaced, ['--profile', 'a b'], 'win32'), { file: `"${spaced}" --profile "a b"`, args: [] })
+  assert.deepEqual(shellCommand('C:\\tools\\dsh.cmd', [], 'win32'), { file: 'C:\\tools\\dsh.cmd', args: [] })
+  assert.deepEqual(shellCommand('/opt/DeepSeek Harness/dsh', ['--profile', 'acp'], 'darwin'), { file: '/opt/DeepSeek Harness/dsh', args: ['--profile', 'acp'] })
+  assert.deepEqual(shellCommand(spaced, [], 'darwin'), { file: spaced, args: [] }, 'a .cmd on a non-Windows platform is not a shell command')
+  assert.equal(spawnOptions(spaced, { cwd: 'C:\\w', env: {} }, 'win32').shell, true)
+  assert.equal(spawnOptions('C:\\tools\\dsh.exe', { cwd: 'C:\\w', env: {} }, 'win32').shell, undefined)
 })
 
 test('crash → exit(reason=crash) → reconnect with backoff → second stream has attempt 1', async () => {
