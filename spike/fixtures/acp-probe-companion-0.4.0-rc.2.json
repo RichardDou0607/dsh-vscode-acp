@@ -1,0 +1,246 @@
+{
+  "suite": "companion",
+  "dshVersion": "0.4.0-rc.2",
+  "protocolVersion": 1,
+  "startedAt": "2026-12-30T08:27:27.115Z",
+  "steps": [
+    {
+      "name": "derive profile vscode from acp + link companion bundle (isolated DSH_HOME)",
+      "ok": true,
+      "ms": 14298
+    },
+    {
+      "name": "bridge server on loopback + companion connects (hello → welcome)",
+      "ok": true,
+      "ms": 8982
+    },
+    {
+      "name": "initialize",
+      "ok": true,
+      "ms": 235
+    },
+    {
+      "name": "session/new",
+      "ok": true,
+      "ms": 229
+    },
+    {
+      "name": "ask_user_question → forwarded to the bridge → answered → agent continues with the answer",
+      "ok": true,
+      "ms": 3871,
+      "detail": {
+        "requestId": "q-1",
+        "question": "Which color do you prefer?",
+        "options": [
+          "Red",
+          "Green",
+          "Blue"
+        ],
+        "selected": "Green",
+        "askToolCalls": 1,
+        "toolUpdatesCompleted": true,
+        "replyMentionsAnswer": true,
+        "stopReason": "end_turn",
+        "reply": "你选择了绿色（Green）。"
+      }
+    },
+    {
+      "name": "files written during a turn (bash AND file tool) → changes forwarded at turn/end",
+      "ok": true,
+      "ms": 17988,
+      "detail": {
+        "stopReason": "end_turn",
+        "changesMessages": 1,
+        "files": [
+          "modified:bash-made.txt",
+          "modified:tool-made.txt"
+        ]
+      }
+    },
+    {
+      "name": "session/close",
+      "ok": true,
+      "ms": 12
+    }
+  ],
+  "bridge": {
+    "url": "ws://127.0.0.1:59719/bridge",
+    "received": {
+      "questions": 1,
+      "changes": 1,
+      "connections": 1
+    },
+    "lastChanges": {
+      "type": "changes",
+      "sessionId": "d65cf87c-96c7-4400-a76f-b32cf08c8467",
+      "seq": 58,
+      "files": [
+        {
+          "path": "bash-made.txt",
+          "display": "bash-made.txt",
+          "kind": "modified"
+        },
+        {
+          "path": "tool-made.txt",
+          "display": "tool-made.txt",
+          "kind": "modified"
+        }
+      ]
+    }
+  },
+  "updates": {
+    "d65cf87c-96c7-4400-a76f-b32cf08c8467": [
+      {
+        "at": "29044ms",
+        "kind": "agent_thought_chunk",
+        "messageId": "f8dfd0c8-1ab3-44a6-ace2-6fbba8d8c617",
+        "preview": "The user wants me to call ask_user_question with question \"Which color do you prefer?\" options Red, Green, Blue, single-select, no timeout parameter. Then repea"
+      },
+      {
+        "at": "29063ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "29065ms",
+        "kind": "tool_call",
+        "toolCallId": "call_00_lsImV8SP3i0tQdUbS3mK1737",
+        "title": "ask_user_question",
+        "status": "in_progress",
+        "contentPreview": "null"
+      },
+      {
+        "at": "29094ms",
+        "kind": "tool_call_update",
+        "toolCallId": "call_00_lsImV8SP3i0tQdUbS3mK1737",
+        "status": "completed",
+        "contentPreview": "[{\"content\":{\"text\":\"{\\\"answers\\\":[{\\\"id\\\":\\\"color\\\",\\\"selected\\\":[\\\"Green\\\"]}]}\",\"type\":\"text\"},\"type\":\"content\"}]"
+      },
+      {
+        "at": "29537ms",
+        "kind": "agent_message_chunk",
+        "messageId": "ea24ad9f-c520-43ba-8a56-16529247ef5d",
+        "preview": "你选择了绿色（Green）。"
+      },
+      {
+        "at": "29539ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "31726ms",
+        "kind": "agent_thought_chunk",
+        "messageId": "def436b7-ff89-457f-b516-e8af542e49a8",
+        "preview": "The user wants me to create bash-made.txt with content \"hello\" using bash, and then create tool-made.txt with \"world\" using my file write tool, then reply only "
+      },
+      {
+        "at": "31728ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "31731ms",
+        "kind": "tool_call",
+        "toolCallId": "call_00_3WcIzKmQhVeMV0m8tihT6663",
+        "title": "pwsh",
+        "status": "in_progress",
+        "contentPreview": "null"
+      },
+      {
+        "at": "35935ms",
+        "kind": "tool_call_update",
+        "toolCallId": "call_00_3WcIzKmQhVeMV0m8tihT6663",
+        "status": "completed",
+        "contentPreview": "[{\"content\":{\"text\":\"used bash\\r\\nhello\\r\\n[stderr]\\nbash : 无法将“bash”项识别为 cmdlet、函数、脚本文件或可运行程序的名称。请检查名称的拼写，如果包括路径，请确保路径正确，然后再试一次。\\r\\n所在位置 行:1 字符: 129\\r\\n+ ... u"
+      },
+      {
+        "at": "37828ms",
+        "kind": "agent_thought_chunk",
+        "messageId": "97541805-a3b8-44e8-82c4-066e13027342",
+        "preview": "Wait, it said \"used bash\" but bash wasn't recognized... Yet bash-made.txt exists? Let me check: Test-Path returned true? Hmm, maybe the file already existed fro"
+      },
+      {
+        "at": "37829ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "37829ms",
+        "kind": "tool_call",
+        "toolCallId": "call_00_Cz3S2yUXjYwTbByxS7cg6447",
+        "title": "pwsh",
+        "status": "in_progress",
+        "contentPreview": "null"
+      },
+      {
+        "at": "41317ms",
+        "kind": "tool_call_update",
+        "toolCallId": "call_00_Cz3S2yUXjYwTbByxS7cg6447",
+        "status": "completed",
+        "contentPreview": "[{\"content\":{\"text\":\"exists\\r\\nhello\\r\\n\\r\\n2026年12月30日 16:22:29\\r\\n\\r\\n\\r\\n\",\"type\":\"text\"},\"type\":\"content\"}]"
+      },
+      {
+        "at": "43376ms",
+        "kind": "agent_thought_chunk",
+        "messageId": "1facad05-04d0-4429-a530-4898285d7790",
+        "preview": "The file exists with hello. Maybe the fallback did run — because `2>$null` on the bash invocation... Actually in PowerShell, `bash -c \"...\"` failing is a non-te"
+      },
+      {
+        "at": "43377ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "43377ms",
+        "kind": "tool_call",
+        "toolCallId": "call_00_qCffDpzoZ5P8hPKoaDww2885",
+        "title": "pwsh",
+        "status": "in_progress",
+        "contentPreview": "null"
+      },
+      {
+        "at": "46931ms",
+        "kind": "tool_call_update",
+        "toolCallId": "call_00_qCffDpzoZ5P8hPKoaDww2885",
+        "status": "completed",
+        "contentPreview": "[{\"content\":{\"text\":\"hello\\r\\n\",\"type\":\"text\"},\"type\":\"content\"}]"
+      },
+      {
+        "at": "46932ms",
+        "kind": "tool_call",
+        "toolCallId": "call_01_xjF5dQL3kHeXW6IQy7ow9698",
+        "title": "write",
+        "status": "in_progress",
+        "contentPreview": "null"
+      },
+      {
+        "at": "47009ms",
+        "kind": "tool_call_update",
+        "toolCallId": "call_01_xjF5dQL3kHeXW6IQy7ow9698",
+        "status": "completed",
+        "contentPreview": "[{\"content\":{\"text\":\"<path>D:\\\\插件工厂\\\\dsh-vscode-acp\\\\spike\\\\workspace\\\\tool-made.txt</path>\\n<type>file</type>\\n<content>\\nUpdated file\\n</content>\",\"type\":\"tex"
+      },
+      {
+        "at": "47526ms",
+        "kind": "agent_message_chunk",
+        "messageId": "bbf211e3-ba34-4ce7-b345-c1744e424008",
+        "preview": "done"
+      },
+      {
+        "at": "47528ms",
+        "kind": "usage_update"
+      }
+    ]
+  },
+  "eof": {
+    "exited": true,
+    "after": "261ms",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "at": "31530ms"
+    },
+    "nonJsonLines": 0,
+    "stderrTail": [
+      "[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)",
+      "[llm-deepseek-account] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)"
+    ]
+  },
+  "isolatedHomeRemoved": true,
+  "finishedAt": "2026-12-30T08:28:13.084Z"
+}

@@ -24,8 +24,8 @@ import {
   methods, PROTOCOL_VERSION, workspace, spikeDir,
   sanitize, now, fmt, preview, log, ensureWorkspace, dshVersion,
   makeStepper, request, annotate, AgentProcess, writeReport,
+  dshExecFileSync,
 } from './lib/probe-kit.mjs'
-import { execFileSync } from 'node:child_process'
 
 const PROMPT_TIMEOUT_MS = Number(process.env.PROBE_PROMPT_TIMEOUT_MS ?? 180_000)
 const PATCHED = { provider: 'deepseek-official', model: 'deepseek-flash' }
@@ -65,7 +65,7 @@ async function run() {
   await step('--patch overlay via --dump-config (no boot)', async () => {
     const env = { ...process.env }
     delete env.ELECTRON_RUN_AS_NODE
-    const dump = execFileSync(process.env.DSH_BIN ?? 'dsh', ['--profile', 'acp', '--patch', patchPath, '--dump-config'], { encoding: 'utf8', env })
+const dump = dshExecFileSync(['--profile', 'acp', '--patch', patchPath, '--dump-config'], { encoding: 'utf8', env })
     const block = dump.split(/\n(?=- id: )/).find((b) => b.startsWith('- id: agent-default-model'))
     const config = block?.match(/config:\n((?:\s+.+\n?)+)/)?.[1] ?? null
     return { rowFound: Boolean(block), config: config?.trim() ?? null }

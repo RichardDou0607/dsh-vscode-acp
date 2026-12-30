@@ -15,12 +15,14 @@
  * (never a failure) so an upgrade review can see exactly what moved.
  */
 import { execFileSync } from 'node:child_process'
+import { dshVersion, resolveDshBin } from '../spike/lib/probe-kit.mjs'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const DSH = process.env.DSH_BIN ?? 'dsh'
+// On Windows a bare `dsh` resolves to the `.cmd` on PATH here, so the probes and `--version` can exec it.
+const DSH = resolveDshBin(process.env.DSH_BIN ?? 'dsh')
 const fixturesDir = join(root, 'spike', 'fixtures')
 const KNOWN_UPDATE_KINDS = new Set(['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'usage_update'])
 
@@ -156,10 +158,6 @@ function keysOf(report, kind) {
   const s = new Set()
   for (const arr of Object.values(report.updates ?? {})) for (const u of arr) if (u.kind === kind) Object.keys(u).forEach((k) => s.add(k))
   return [...s].sort()
-}
-
-function dshVersion() {
-  return execFileSync(DSH, ['--version'], { encoding: 'utf8' }).trim()
 }
 
 const fixturePath = (suite, version) => join(fixturesDir, `acp-probe-${suite}-${version.replace(/[^\w.-]/g, '_')}.json`)

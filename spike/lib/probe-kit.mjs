@@ -9,6 +9,8 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
 import { client, methods, ndJsonStream, PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
+import { shellCommand, killRuntime } from '../../src/runtime/process.js'
+export { linkCredential } from '../../test/support/link-credential.mjs'
 
 export { methods, PROTOCOL_VERSION }
 
@@ -17,11 +19,36 @@ export const spikeDir = join(here, '..')
 export const workspace = join(spikeDir, 'workspace')
 export const fixturesDir = join(spikeDir, 'fixtures')
 export const rawDir = join(fixturesDir, 'raw')
-export const DSH = process.env.DSH_BIN ?? 'dsh'
+/**
+ * The `dsh` launcher to probe. On Windows a bare `dsh` (no `.cmd` suffix) cannot be exec'd by Node, so it
+ * is resolved to the `.cmd` on PATH first; a `.cmd` path then runs through the shell (quoted) — see
+ * `shellCommand`. `DSH_BIN` may point anywhere (e.g. `D:\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd`).
+ */
+export function resolveDshBin(bin = process.env.DSH_BIN ?? 'dsh') {
+  if (process.platform !== 'win32' || /\.(cmd|bat|exe)$/i.test(bin)) return bin
+  try {
+    const hit = execFileSync('where.exe', [bin], { encoding: 'utf8', windowsHide: true }).split(/\r?\n/).map((l) => l.trim()).find((l) => /\.(cmd|bat|exe)$/i.test(l))
+    if (hit) return hit
+  } catch { /* not on PATH: fall through to the bare name */ }
+  return bin
+}
+export const DSH = resolveDshBin()
 export const REQUEST_TIMEOUT_MS = 30_000
 export const EOF_GRACE_MS = 20_000
 
-export const sanitize = (value) => JSON.parse(JSON.stringify(value).split(homedir()).join('~'))
+/**
+ * Replace the home directory with `~` everywhere in a value. The replacement runs on the serialized
+ * form, where every backslash of a Windows home path (`C:\Users\me`) is JSON-escaped (`C:\\Users\\me`), and
+ * a path an agent quoted with doubled backslashes comes out quadrupled (`C:\\\\Users\\\\me`). Matching only
+ * the raw path silently left every home path in Windows fixtures; the pattern accepts any run of escaped
+ * separators. POSIX homes (`/Users/me`) are not escaped by JSON and match literally.
+ */
+export const sanitize = (value) => {
+  const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const home = homedir()
+  const pattern = [...home].map((ch) => (ch === '\\' ? '(?:\\\\\\\\)+' : escapeRegExp(ch))).join('')
+  return JSON.parse(JSON.stringify(value).replace(new RegExp(pattern, 'g'), '~'))
+}
 export const now = () => performance.now()
 export const fmt = (ms) => `${ms.toFixed(0)}ms`
 export const preview = (text, n = 80) => (text ?? '').replace(/\s+/g, ' ').slice(0, n)
@@ -48,10 +75,23 @@ export function ensureWorkspace() {
 
 export function dshVersion() {
   try {
-    return execFileSync(DSH, ['--version'], { encoding: 'utf8' }).trim()
+    const [file, argv, shell] = dshExec(['--version'])
+    return execFileSync(file, argv, { encoding: 'utf8', windowsHide: true, ...shell }).trim()
   } catch (error) {
     return `unknown (${error.message})`
   }
+}
+
+/** `[file, args, { shell? }]` for running the launcher with `args` (a `.cmd` goes through cmd.exe, quoted, as one command line). */
+export function dshExec(args, bin = DSH) {
+  const { file, args: argv } = shellCommand(bin, args)
+  return [file, argv, file === bin ? {} : { shell: true }]
+}
+
+/** execFileSync for the launcher (Windows `.cmd` handled); `opts` as for execFileSync. */
+export function dshExecFileSync(args, opts = {}) {
+  const [file, argv, shell] = dshExec(args)
+  return execFileSync(file, argv, { windowsHide: true, ...opts, ...shell })
 }
 
 /** Scrub Electron/VS Code variables before spawning the runtime (plan decision D-13). */
@@ -96,7 +136,8 @@ export class AgentProcess {
     this.exit = null
     this.stderr = ''
     this.nonJsonLines = 0
-    this.child = spawn(DSH, ['--profile', profile, ...args], { cwd: workspace, stdio: ['pipe', 'pipe', 'pipe'], env: childEnv(env) })
+    const [file, argv, shell] = dshExec(['--profile', profile, ...args])
+    this.child = spawn(file, argv, { cwd: workspace, stdio: ['pipe', 'pipe', 'pipe'], env: childEnv(env), windowsHide: true, ...shell })
     this.child.stderr.on('data', (chunk) => { this.stderr += chunk })
     this.child.on('exit', (code, signal) => {
       this.exit = { code, signal, at: fmt(now() - this.t0) }
@@ -142,7 +183,7 @@ export class AgentProcess {
       new Promise((resolve) => setTimeout(() => resolve(false), EOF_GRACE_MS)),
     ])
     const result = { exited, after: fmt(now() - t), exit: this.exit, nonJsonLines: this.nonJsonLines, stderrTail: sanitize(this.stderr.trim().split('\n').slice(-6)) }
-    if (!exited) this.child.kill('SIGTERM')
+    if (!exited) killRuntime(this.child, 'SIGTERM')
     return result
   }
 }

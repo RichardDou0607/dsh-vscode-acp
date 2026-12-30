@@ -1,0 +1,248 @@
+{
+  "suite": "resume-mcp",
+  "dshVersion": "0.4.0-rc.2",
+  "protocolVersion": 1,
+  "startedAt": "2026-12-30T08:26:34.550Z",
+  "steps": [
+    {
+      "name": "initialize",
+      "ok": true,
+      "ms": 8907
+    },
+    {
+      "name": "session/new with MCP server",
+      "ok": true,
+      "ms": 704
+    },
+    {
+      "name": "#1 prompt: call ping in the ORIGINAL process",
+      "ok": true,
+      "ms": 3981,
+      "detail": {
+        "stopReason": "end_turn",
+        "toolCalls": [
+          "mcp__probe-ide__ping"
+        ],
+        "sawPong": true,
+        "unknownTool": 0,
+        "mcpHitsSince": 7
+      }
+    },
+    {
+      "name": "#2 initialize",
+      "ok": true,
+      "ms": 9555
+    },
+    {
+      "name": "#2 session/resume with mcpServers",
+      "ok": true,
+      "ms": 698
+    },
+    {
+      "name": "#2 prompt A (immediately after resume): call ping",
+      "ok": true,
+      "ms": 3523,
+      "detail": {
+        "stopReason": "end_turn",
+        "toolCalls": [
+          "mcp__probe-ide__ping"
+        ],
+        "sawPong": true,
+        "unknownTool": 0,
+        "mcpHitsSince": 14
+      }
+    },
+    {
+      "name": "#2 wait 1500ms (give any lazy MCP reconnect time)",
+      "ok": true,
+      "ms": 1501
+    },
+    {
+      "name": "#2 prompt B (after pause): call ping",
+      "ok": true,
+      "ms": 1108,
+      "detail": {
+        "stopReason": "end_turn",
+        "toolCalls": [
+          "mcp__probe-ide__ping"
+        ],
+        "sawPong": true,
+        "unknownTool": 0,
+        "mcpHitsSince": 16
+      }
+    },
+    {
+      "name": "#2 session/close",
+      "ok": true,
+      "ms": 30
+    }
+  ],
+  "updates": {
+    "5425900b-08de-428d-8523-847d72b72c5f": [
+      {
+        "at": "15170ms",
+        "kind": "agent_thought_chunk",
+        "messageId": "c70bc776-0c80-434c-a776-4563dc46b4df",
+        "preview": "The user wants me to call probe-ide MCP server's ping tool with text \"hello\" and tell them the returned text exactly. Let me do that."
+      },
+      {
+        "at": "15183ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "15184ms",
+        "kind": "tool_call",
+        "toolCallId": "call_00_4S8Qk1XI3gPRR2PgtNp51416",
+        "title": "mcp__probe-ide__ping",
+        "status": "in_progress",
+        "contentPreview": "null"
+      },
+      {
+        "at": "15217ms",
+        "kind": "tool_call_update",
+        "toolCallId": "call_00_4S8Qk1XI3gPRR2PgtNp51416",
+        "status": "completed",
+        "contentPreview": "[{\"content\":{\"text\":\"pong: hello\",\"type\":\"text\"},\"type\":\"content\"}]"
+      },
+      {
+        "at": "15764ms",
+        "kind": "agent_thought_chunk",
+        "messageId": "6768af88-59c7-4d0d-a236-05b786e3cffb",
+        "preview": "The tool returned \"pong: hello\". Report exactly."
+      },
+      {
+        "at": "15765ms",
+        "kind": "agent_message_chunk",
+        "messageId": "6768af88-59c7-4d0d-a236-05b786e3cffb",
+        "preview": "工具返回的文本原样为： ``` pong: hello ```"
+      },
+      {
+        "at": "15766ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "29245ms",
+        "kind": "agent_thought_chunk",
+        "messageId": "f373d8da-7560-4732-b52a-a5d5946a873c",
+        "preview": "The user repeated the same request. I should call the ping tool again and report the result."
+      },
+      {
+        "at": "29246ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "29247ms",
+        "kind": "tool_call",
+        "toolCallId": "call_00_LkWmuEL1ooj0jRjImEOS9786",
+        "title": "mcp__probe-ide__ping",
+        "status": "in_progress",
+        "contentPreview": "null"
+      },
+      {
+        "at": "29287ms",
+        "kind": "tool_call_update",
+        "toolCallId": "call_00_LkWmuEL1ooj0jRjImEOS9786",
+        "status": "completed",
+        "contentPreview": "[{\"content\":{\"text\":\"pong: hello\",\"type\":\"text\"},\"type\":\"content\"}]"
+      },
+      {
+        "at": "29795ms",
+        "kind": "agent_message_chunk",
+        "messageId": "bb3e5929-ad18-4597-b13d-a35c284eb1dc",
+        "preview": "工具返回的文本原样为： ``` pong: hello ```"
+      },
+      {
+        "at": "29798ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "31935ms",
+        "kind": "agent_thought_chunk",
+        "messageId": "46b13613-4de3-42cf-a6d6-ce87d3ae444b",
+        "preview": "The user is asking the same thing a third time. Just call it again and report."
+      },
+      {
+        "at": "31937ms",
+        "kind": "usage_update"
+      },
+      {
+        "at": "31937ms",
+        "kind": "tool_call",
+        "toolCallId": "call_00_8uaPpFkjTZPX75a6jHqY6352",
+        "title": "mcp__probe-ide__ping",
+        "status": "in_progress",
+        "contentPreview": "null"
+      },
+      {
+        "at": "31954ms",
+        "kind": "tool_call_update",
+        "toolCallId": "call_00_8uaPpFkjTZPX75a6jHqY6352",
+        "status": "completed",
+        "contentPreview": "[{\"content\":{\"text\":\"pong: hello\",\"type\":\"text\"},\"type\":\"content\"}]"
+      },
+      {
+        "at": "32410ms",
+        "kind": "agent_message_chunk",
+        "messageId": "655b2c52-057d-45cd-9bcb-f896ffe494e4",
+        "preview": "工具返回的文本原样为： ``` pong: hello ```"
+      },
+      {
+        "at": "32412ms",
+        "kind": "usage_update"
+      }
+    ]
+  },
+  "mcp": {
+    "hitsDuringResume": [
+      "POST /mcp",
+      "→ 200"
+    ],
+    "hitsTotal": [
+      "POST /mcp",
+      "→ 200",
+      "POST /mcp",
+      "POST /mcp",
+      "→ 200",
+      "POST /mcp",
+      "→ 200",
+      "POST /mcp",
+      "→ 200",
+      "POST /mcp",
+      "POST /mcp",
+      "→ 200",
+      "POST /mcp",
+      "→ 200",
+      "POST /mcp",
+      "→ 200"
+    ]
+  },
+  "eof": {
+    "exited": true,
+    "after": "218ms",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "at": "13866ms"
+    },
+    "nonJsonLines": 0,
+    "stderrTail": [
+      "[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)",
+      "[llm-deepseek-account] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)"
+    ]
+  },
+  "eof2": {
+    "exited": true,
+    "after": "224ms",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "at": "16683ms"
+    },
+    "nonJsonLines": 0,
+    "stderrTail": [
+      "[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)",
+      "[llm-deepseek-account] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)"
+    ]
+  },
+  "finishedAt": "2026-12-30T08:27:05.187Z"
+}

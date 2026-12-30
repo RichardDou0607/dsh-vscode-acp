@@ -11,8 +11,7 @@
  * Env: DSH_BIN, PROBE_PROMPT_TIMEOUT_MS. Exit 0 when every step holds.
  */
 import { createServer } from 'node:http'
-import { mkdtempSync, symlinkSync, existsSync, rmSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
+import { mkdtempSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -21,6 +20,7 @@ import {
   methods, PROTOCOL_VERSION, workspace, spikeDir,
   sanitize, now, fmt, preview, log, ensureWorkspace, dshVersion,
   makeStepper, request, annotate, AgentProcess, writeReport, until,
+  dshExecFileSync, linkCredential,
 } from './lib/probe-kit.mjs'
 import { attachBridgeServer } from '../src/bridge/server.js'
 import { BRIDGE } from '../src/shared/protocol.js'
@@ -44,15 +44,16 @@ async function run() {
   try {
     log(`\n[probe:companion] dsh ${version} · isolated DSH_HOME ${home}`)
     await step('derive profile vscode from acp + link companion bundle (isolated DSH_HOME)', async () => {
-      // Credentials live in $DSH_HOME/.credentials.yaml (mode 600) — link, never copy; the probe only reads.
+      // Credentials live in $DSH_HOME/.credentials.yaml (mode 600) — link, never copy (Windows without
+      // symlink privilege falls back to a hard link; the isolated home is removed in `finally`).
       for (const name of ['.credentials.yaml', '.env', 'llm-deepseek']) {
         const src = join(homedir(), '.dsh', name)
-        if (existsSync(src)) symlinkSync(src, join(home, name))
+        if (existsSync(src)) log(`  · ${name}: ${linkCredential(src, join(home, name))}`)
       }
       const env = { ...process.env, DSH_HOME: home }
-      execFileSync(process.env.DSH_BIN ?? 'dsh', ['--profile', 'vscode', '--from-default-profile', 'acp'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
-      execFileSync(process.env.DSH_BIN ?? 'dsh', ['plugin', '--profile', 'vscode', 'add', bundleDir], { env, stdio: ['ignore', 'pipe', 'pipe'] })
-      const dump = execFileSync(process.env.DSH_BIN ?? 'dsh', ['--profile', 'vscode', '--dump-config'], { env, encoding: 'utf8' })
+      dshExecFileSync(['--profile', 'vscode', '--from-default-profile', 'acp'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+      dshExecFileSync(['plugin', '--profile', 'vscode', 'add', bundleDir], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+      const dump = dshExecFileSync(['--profile', 'vscode', '--dump-config'], { env, encoding: 'utf8' })
       const rows = ['- id: tool-ask-user', '- id: dsh-vscode-bridge'].filter((r) => !dump.includes(r))
       if (rows.length) throw new Error(`rows missing from derived profile: ${rows.join(', ')}`)
       return { home, rows: ['tool-ask-user', 'dsh-vscode-bridge'] }
