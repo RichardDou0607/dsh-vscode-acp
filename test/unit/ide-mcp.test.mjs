@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { join, resolve, sep } from 'node:path'
 import { createIdeTools, resolveInsideWorkspace, formatDiagnostics, formatOpenEditors } from '../../src/ide-mcp/tools.js'
 import { startIdeMcpServer } from '../../src/ide-mcp/server.js'
 import { PermissionPolicy } from '../../src/session/permission.js'
@@ -7,18 +8,21 @@ import { createLogger } from '../../src/log.js'
 
 const quiet = () => createLogger({ sink: () => {}, trace: false })
 const diag = (message, severity, range) => ({ message, severity, source: 'ts', code: 2322, range })
-const ROOT = '/w'
+// A native absolute root: `/w` on POSIX, `C:\w` on Windows (same strings the tests below spell out via join()).
+const ROOT = resolve(sep, 'w')
 const vals = { roots: [ROOT], cwd: ROOT }
 const base = { roots: () => vals.roots, cwd: () => vals.cwd }
 
 test('resolveInsideWorkspace accepts files under a root and rejects escapes with PATH_OUTSIDE_WORKSPACE', () => {
-  assert.equal(resolveInsideWorkspace('src/a.ts', vals), '/w/src/a.ts')
-  assert.equal(resolveInsideWorkspace('/w/x/y.md', vals), '/w/x/y.md')
+  assert.equal(resolveInsideWorkspace('src/a.ts', vals), join(ROOT, 'src', 'a.ts'))
+  assert.equal(resolveInsideWorkspace(join(ROOT, 'x', 'y.md'), vals), join(ROOT, 'x', 'y.md'))
   assert.throws(() => resolveInsideWorkspace('../etc/passwd', vals), (e) => e.code === 'PATH_OUTSIDE_WORKSPACE' && /outside/.test(e.message))
-  assert.throws(() => resolveInsideWorkspace('/other/a.ts', vals), (e) => e.code === 'PATH_OUTSIDE_WORKSPACE')
+  assert.throws(() => resolveInsideWorkspace(resolve(sep, 'other', 'a.ts'), vals), (e) => e.code === 'PATH_OUTSIDE_WORKSPACE')
   assert.throws(() => resolveInsideWorkspace('', vals), (e) => e.code === 'INVALID_PATH')
   // A sibling folder sharing the prefix must not count as inside.
-  assert.throws(() => resolveInsideWorkspace('/w2/a.ts', vals), (e) => e.code === 'PATH_OUTSIDE_WORKSPACE')
+  assert.throws(() => resolveInsideWorkspace(join(ROOT + '2', 'a.ts'), vals), (e) => e.code === 'PATH_OUTSIDE_WORKSPACE')
+  // Windows is case-insensitive: a differently-cased root still owns the file.
+  if (process.platform === 'win32') assert.equal(resolveInsideWorkspace(join(ROOT.toUpperCase(), 'src', 'a.ts'), { roots: [ROOT], cwd: ROOT }), join(ROOT.toUpperCase(), 'src', 'a.ts'))
 })
 
 test('formatDiagnostics renders path:line:col [severity] message (source code) and a no-problems line', () => {
@@ -36,7 +40,7 @@ test('formatOpenEditors marks the active editor and mentions selections', () => 
 
 test('getDiagnostics: omitted uri → all entries; relative path resolved inside the workspace; outside → isError', async () => {
   const seen = []
-  const tools = createIdeTools({ ...base, getDiagnostics: (uri) => { seen.push(uri ?? null); return uri ? [[uri.fsPath, [diag('one', 0)]]] : [['/w/a', [diag('a', 0)]], ['/w/b', [diag('b', 1)]]] }, asRelativePath: (p) => p })
+  const tools = createIdeTools({ ...base, getDiagnostics: (uri) => { seen.push(uri ?? null); return uri ? [[uri.fsPath, [diag('one', 0)]]] : [[join(ROOT, 'a'), [diag('a', 0)]], [join(ROOT, 'b'), [diag('b', 1)]]] }, asRelativePath: (p) => p })
   const t = tools.find((x) => x.name === 'getDiagnostics')
   const all = await t.handler({})
   assert.deepEqual(seen, [null])
@@ -44,7 +48,7 @@ test('getDiagnostics: omitted uri → all entries; relative path resolved inside
   assert.equal(all.isError, undefined)
   const one = await t.handler({ uri: 'src/a.ts' })
   assert.equal(one.structuredContent.count, 1)
-  assert.equal(seen.at(-1).fsPath, '/w/src/a.ts')
+  assert.equal(seen.at(-1).fsPath, join(ROOT, 'src', 'a.ts'))
   const bad = await t.handler({ uri: '../outside.ts' })
   assert.equal(bad.isError, true)
   assert.match(bad.content[0].text, /^PATH_OUTSIDE_WORKSPACE/)
@@ -68,8 +72,8 @@ test('openDiff resolves both paths inside the workspace, derives the tab name, a
   const tools = createIdeTools({ ...base, openDiff: async (a) => { calls.push(a); return a.newAbs.endsWith('ok.md') ? { status: 'FILE_SAVED', detail: a.newAbs } : { status: 'DIFF_REJECTED', detail: a.tabName } } })
   const t = tools.find((x) => x.name === 'openDiff')
   const saved = await t.handler({ old_file_path: 'ok.md', new_file_path: 'ok.md', new_file_contents: 'new\n' })
-  assert.deepEqual(calls[0], { oldAbs: '/w/ok.md', newAbs: '/w/ok.md', newFileContents: 'new\n', tabName: 'ok.md' })
-  assert.deepEqual(saved.content, [{ type: 'text', text: 'FILE_SAVED' }, { type: 'text', text: '/w/ok.md' }])
+  assert.deepEqual(calls[0], { oldAbs: join(ROOT, 'ok.md'), newAbs: join(ROOT, 'ok.md'), newFileContents: 'new\n', tabName: 'ok.md' })
+  assert.deepEqual(saved.content, [{ type: 'text', text: 'FILE_SAVED' }, { type: 'text', text: join(ROOT, 'ok.md') }])
   const rejected = await t.handler({ old_file_path: 'docs/x.md', new_file_path: 'docs/x.md', new_file_contents: 'x', tab_name: 'X change' })
   assert.deepEqual(rejected.content.map((c) => c.text), ['DIFF_REJECTED', 'X change'])
   const outside = await t.handler({ old_file_path: 'a.md', new_file_path: '../a.md', new_file_contents: 'x' })
@@ -92,7 +96,7 @@ test('close_tab / closeAllDiffTabs / openFile map injected results to the Claude
   assert.deepEqual((await by('getDiffResult')({ tab_name: 'README.md' })).content.map((c) => c.text), ['DIFF_PENDING', 'README.md'])
   assert.deepEqual((await by('getDiffResult')({ tab_name: 'nope' })).content.map((c) => c.text), ['TAB_NOT_FOUND', 'nope'])
   assert.deepEqual((await by('closeAllDiffTabs')({})).content.map((c) => c.text), ['CLOSED_3_DIFF_TABS'])
-  assert.deepEqual((await by('openFile')({ uri: 'src/a.ts', line: 12 })).content.map((c) => c.text), ['OPENED /w/src/a.ts:12'])
+  assert.deepEqual((await by('openFile')({ uri: 'src/a.ts', line: 12 })).content.map((c) => c.text), [`OPENED ${join(ROOT, 'src', 'a.ts')}:12`])
   assert.equal((await by('openFile')({ uri: '/etc/passwd' })).isError, true)
   // close_tab only exists alongside openDiff; openFile is independent
   assert.equal(createIdeTools({ ...base }).length, 0)

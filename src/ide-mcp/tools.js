@@ -26,9 +26,12 @@ export function resolveInsideWorkspace(p, { roots, cwd }) {
 }
 
 export function isUnder(abs, root) {
-  const a = abs.endsWith(sep) ? abs : abs + sep
-  const r = root.endsWith(sep) ? root : root + sep
-  return a.startsWith(r) || abs === root
+  // Both sides are resolved first so a drive-relative root (`/w` on Windows) and a native absolute
+  // target compare on equal footing; Windows paths are case-insensitive and use `\` (resolve() normalizes `/`).
+  const fold = (p) => { const r = resolve(p); return process.platform === 'win32' ? r.toLowerCase() : r }
+  const a = fold(abs)
+  const r = fold(root)
+  return a.startsWith(r.endsWith(sep) ? r : r + sep) || a === r
 }
 
 const text = (t) => ({ type: 'text', text: String(t) })

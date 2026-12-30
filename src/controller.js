@@ -497,8 +497,11 @@ export class Controller {
       const inside = paths.filter((p) => p === root || p.startsWith(root + sep))
       if (!inside.length) continue
       const repoRoot = await this.#gitTopLevel(root)
-      if (!repoRoot) { sections.push(`# ${this.t('review.notRepo', { root })}\n${this.t('review.acceptedFiles')}\n${inside.map((p) => '- ' + relative(root, p)).join('\n')}\n`); continue }
-      const rel = inside.map((p) => relative(repoRoot, p))
+      // Paths in the review are spelled git-style with `/` on every platform (git's own output below is;
+      // `relative()` would yield `spike\workspace\README.md` on Windows). Git accepts `/` pathspecs on Windows.
+      const slashes = (p) => p.split(sep).join('/')
+      if (!repoRoot) { sections.push(`# ${this.t('review.notRepo', { root })}\n${this.t('review.acceptedFiles')}\n${inside.map((p) => '- ' + slashes(relative(root, p))).join('\n')}\n`); continue }
+      const rel = inside.map((p) => slashes(relative(repoRoot, p)))
       const run = (args) => execFileAsync('git', ['--no-pager', ...args, '--', ...rel], { cwd: repoRoot, maxBuffer: 32 * 1024 * 1024, timeout: 20_000 })
         .then((r) => r.stdout, (error) => { this.log.debug(`git ${args[0]} failed: ${error.message}`); return '' })
       const [status, diff, untracked] = await Promise.all([run(['status', '--porcelain']), run(['diff', '--no-color', 'HEAD']), run(['ls-files', '--others', '--exclude-standard'])])

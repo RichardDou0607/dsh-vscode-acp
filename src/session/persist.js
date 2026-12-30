@@ -13,21 +13,35 @@ export function dshHome() {
 }
 
 /**
- * Directory name DSH uses for a workspace cwd: path separators become `-`, the whole is wrapped in
- * `--…--`, and every character outside [A-Za-z0-9._-] (including `~`) becomes `~XXXX` (UTF-16 unit,
- * upper-case hex). Verified against real directories on this machine (POSIX). Windows cwd values
- * use `\`, so they are normalised to `/` first; the exact DSH-side Windows rule is still unverified
- * (a wrong guess only affects "delete session", which then leaves the files in place).
+ * Directory name DSH uses for a workspace cwd — a faithful port of `projectKey()` in
+ * `@deepseek-ai/dsh-session-persistence-jsonl` (format.ts), verified against real directories on macOS
+ * and on Windows (DSH 0.4.0-rc.2): `/`, `\` and `:` are separators that become `-`, a run of separators
+ * collapses into one (`D:\插件工厂` → `D-~63D2…`), every other character outside [A-Za-z0-9._-]
+ * (including `~`) becomes `~XXXX` (UTF-16 unit, upper-case hex), leading `-` are dropped, and the whole
+ * is wrapped in `--…--` and capped at 251 characters. On Windows the runtime keys the directory on its
+ * own `process.cwd()`, whose drive letter is upper-case, while VS Code's `uri.fsPath` spells it
+ * lower-case — so a lower-case drive letter is folded to upper-case here.
  */
 export function encodeCwd(cwd) {
-  const units = String(cwd ?? '').replace(/\\/g, '/').split('/').filter(Boolean).join('-')
-  let out = '--'
-  for (let i = 0; i < units.length; i++) {
-    const code = units.charCodeAt(i)
-    const ch = units[i]
-    out += (code < 128 && /[A-Za-z0-9._-]/.test(ch)) ? ch : `~${code.toString(16).toUpperCase().padStart(4, '0')}`
+  let src = String(cwd ?? '')
+  if (/^[a-z]:/.test(src)) src = src[0].toUpperCase() + src.slice(1)
+  let readable = ''
+  let separatorRun = false
+  for (let i = 0; i < src.length; i++) {
+    const code = src.charCodeAt(i)
+    const ch = src[i]
+    if (ch === '/' || ch === '\\' || ch === ':') {
+      if (!separatorRun) readable += '-'
+      separatorRun = true
+    } else if (ch !== '~' && /[A-Za-z0-9._-]/.test(ch)) {
+      readable += ch
+      separatorRun = false
+    } else {
+      readable += `~${code.toString(16).toUpperCase().padStart(4, '0')}`
+      separatorRun = false
+    }
   }
-  return `${out}--`
+  return `--${(readable.replace(/^-+/, '') || 'root').slice(0, 251)}--`
 }
 
 export function sessionDir(cwd, sessionId, home = dshHome()) {

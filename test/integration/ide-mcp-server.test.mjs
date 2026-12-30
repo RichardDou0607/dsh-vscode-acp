@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { join, resolve, sep } from 'node:path'
 import { createIdeTools } from '../../src/ide-mcp/tools.js'
 import { startIdeMcpServer } from '../../src/ide-mcp/server.js'
 import { createLogger } from '../../src/log.js'
@@ -28,8 +29,10 @@ async function mcpClient(url, token) {
 
 test('real MCP transport: tools/list exposes the IDE tool schemas and tools/call openDiff round-trips', async () => {
   const calls = []
+  // A native absolute root (`/w` on POSIX, `C:\w` on Windows), as VS Code would hand over.
+  const ROOT = resolve(sep, 'w')
   const tools = createIdeTools({
-    roots: () => ['/w'], cwd: () => '/w', asRelativePath: (p) => p.replace('/w/', ''),
+    roots: () => [ROOT], cwd: () => ROOT, asRelativePath: (p) => p.replace(ROOT + sep, ''),
     getDiagnostics: () => [], getOpenEditors: () => [{ path: 'README.md', line: 2, isActive: true }],
     openDiff: async (a) => { calls.push(a); return { status: 'FILE_SAVED', detail: a.newAbs } },
     diffResult: async (n) => ({ status: 'DIFF_PENDING', detail: n }),
@@ -48,7 +51,7 @@ test('real MCP transport: tools/list exposes the IDE tool schemas and tools/call
 
     const call = await post({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'openDiff', arguments: { old_file_path: 'README.md', new_file_path: 'README.md', new_file_contents: '# new\n' } } })
     assert.equal(call.error, undefined, `tools/call failed: ${JSON.stringify(call.error)}`)
-    assert.deepEqual(call.result.content.map((c) => c.text), ['FILE_SAVED', '/w/README.md'])
+    assert.deepEqual(call.result.content.map((c) => c.text), ['FILE_SAVED', join(ROOT, 'README.md')])
     assert.equal(calls[0].tabName, 'README.md')
 
     const outside = await post({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'openDiff', arguments: { old_file_path: '../x.md', new_file_path: '../x.md', new_file_contents: 'x' } } })
