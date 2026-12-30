@@ -11,11 +11,23 @@
  *   6. kill dsh → runtime `reconnecting` with banner → `ready` again → tab resumed
  */
 import * as vscode from 'vscode'
-import { writeFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync, rmSync } from 'node:fs'
+import { writeFileSync, mkdtempSync, existsSync, readFileSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { deflateSync } from 'node:zlib'
 import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
+import { shellCommand } from '../../src/runtime/process.js'
+import { linkCredential } from '../support/link-credential.mjs'
+
+/**
+ * Run the resolved runtime CLI (`dsh`) with `args` — the desktop launcher is a `.cmd` on Windows, which
+ * goes through cmd.exe as one quoted command line (see `shellCommand`). `env` is passed as given.
+ */
+function dshExecFileSync(controller, args, opts = {}) {
+  const { path, args: base = [] } = controller.resolved.command
+  const { file, args: argv } = shellCommand(path, [...base, ...args])
+  return execFileSync(file, argv, { windowsHide: true, ...opts, ...(file === path ? {} : { shell: true }) })
+}
 
 const RESULT = process.env.DSH_SMOKE_RESULT
 // Mirrors src/shared/protocol.js (inlined so the suite has no relative imports inside the host loader).
@@ -166,7 +178,7 @@ export async function run() {
       await step('installed: the packaged VSIX bits are the ones running (unpacked extension/, not the dev tree)', async () => {
         const ext = vscode.extensions.getExtension('richarddou.dsh-vscode-acp')
         if (!ext) throw new Error('richarddou.dsh-vscode-acp is not loaded')
-        if (!/\/vsix\/extension$/.test(ext.extensionPath) || existsSync(join(ext.extensionPath, 'src'))) throw new Error(`unexpected extension path: ${ext.extensionPath}`)
+        if (!/[\\/]vsix[\\/]extension$/.test(ext.extensionPath) || existsSync(join(ext.extensionPath, 'src'))) throw new Error(`unexpected extension path: ${ext.extensionPath}`)
         return { version: ext.packageJSON.version, path: ext.extensionPath.replace(homedir(), '~'), hasSrc: existsSync(join(ext.extensionPath, 'src')), envLanguage: vscode.env.language, localeAtStart: controller.locale }
       })
       await step('installed: dshAcp.uiLanguage=zh-CN switches the host strings live (no language pack needed)', async () => {
@@ -579,6 +591,8 @@ export async function run() {
       const marker = `smoke-close-${Date.now()}`
       const { review, turn, fromIndex } = await proposeAndWait(marker)
       if (!review) { await turn; throw new Error(`agent did not call openDiff; tools=${titlesOf(tabId)}`) }
+      // The tab registers a moment after the review opens (slower on Windows): wait like the accept step does.
+      await waitFor(() => diffTabFor(review), { label: 'diff tab to close', timeoutMs: 15_000 })
       const tab = diffTabFor(review)
       if (!tab) throw new Error('no diff tab to close')
       await vscode.window.tabGroups.close(tab)
@@ -825,6 +839,9 @@ export async function run() {
 
     // ───────────────────────── Phase 3: degradation matrix ─────────────────────────
     const fakeAgentPath = vscode.Uri.joinPath(exports.context.extensionUri, 'test', 'integration', 'fake-agent.mjs').fsPath
+    // POSIX runs the `.mjs` through its shebang; Windows has neither shebangs nor an exec bit, so the fake
+    // agent goes through the `node` on PATH (the setting is split into path + args by the resolver).
+    const fakeAgentCommand = process.platform === 'win32' ? `node "${fakeAgentPath}"` : fakeAgentPath
     const cfg = vscode.workspace.getConfiguration('dshAcp')
     const restartWith = async (command, env) => {
       const previousEnv = process.env.FAKE_CAPS
@@ -838,7 +855,7 @@ export async function run() {
 
     await step('degradation: stock ACP v1 runtime (no session/mcp capabilities) → warning banner, resume disabled with an actionable error, chat still works', async () => {
       const boundId = controller.registry.list().find((t) => t.sessionId)?.tabId
-      await restartWith(fakeAgentPath, 'stock')
+      await restartWith(fakeAgentCommand, 'stock')
       await waitFor(() => controller.runtime.state === 'ready', { label: 'fake runtime ready', timeoutMs: 60_000 })
       const f = controller.acp.features
       if (f.session.resume || f.session.list || f.session.close || f.mcp.http) throw new Error(`capabilities should all be false: ${JSON.stringify(f)}`)
@@ -859,7 +876,7 @@ export async function run() {
     })
 
     await step('degradation: protocolVersion mismatch (runtime speaks 2) → no crash, error/warning banner, runtime not left half-initialized', async () => {
-      await restartWith(fakeAgentPath, 'proto2')
+      await restartWith(fakeAgentCommand, 'proto2')
       await waitFor(() => ['failed', 'ready'].includes(controller.runtime.state), { label: 'proto2 runtime settled', timeoutMs: 60_000 })
       const state = controller.runtime.state
       const banner = controller.runtime.banner
@@ -891,16 +908,17 @@ export async function run() {
     const bundleDir = vscode.Uri.joinPath(exports.context.extensionUri, 'companion', 'dsh-vscode-bridge').fsPath
     const isolatedHome = await step('isolated DSH_HOME: derive profile "vscode" from acp and link the companion bundle', async () => {
       const home = mkdtempSync(join(dirname(process.env.DSH_SMOKE_RESULT ?? join(homedir(), '.dsh-smoke-fallback')), 'dsh-home-'))
-      // Credentials live in $DSH_HOME/.credentials.yaml (mode 600) — link, never copy; nothing here writes them.
+      // Credentials live in $DSH_HOME/.credentials.yaml (mode 600) — link, never copy (Windows without the
+      // symlink privilege falls back to a hard link / junction); nothing here writes them.
       for (const name of ['.credentials.yaml', '.env', 'llm-deepseek']) {
         const src = join(homedir(), '.dsh', name)
-        if (existsSync(src)) symlinkSync(src, join(home, name))
+        if (existsSync(src)) linkCredential(src, join(home, name))
       }
       const env = { ...process.env, DSH_HOME: home }
       delete env.FAKE_CAPS
-      execFileSync('dsh', ['--profile', 'vscode', '--from-default-profile', 'acp'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
-      execFileSync('dsh', ['plugin', '--profile', 'vscode', 'add', bundleDir], { env, stdio: ['ignore', 'pipe', 'pipe'] })
-      const dump = execFileSync('dsh', ['--profile', 'vscode', '--dump-config'], { env, encoding: 'utf8' })
+      dshExecFileSync(controller, ['--profile', 'vscode', '--from-default-profile', 'acp'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+      dshExecFileSync(controller, ['plugin', '--profile', 'vscode', 'add', bundleDir], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+      const dump = dshExecFileSync(controller, ['--profile', 'vscode', '--dump-config'], { env, encoding: 'utf8' })
       for (const row of ['- id: tool-ask-user', '- id: dsh-vscode-bridge']) if (!dump.includes(row)) throw new Error(`${row} missing from the derived profile`)
       return { home, bundleDir }
     })
@@ -999,7 +1017,7 @@ export async function run() {
       patch = `${patch.replace(/\s*$/, '')}\n\n${glm.trimEnd()}\n\n# dsh-vscode-acp smoke: image-capable default route for the ACP bridge (promptCapabilities.image)\n- id: acp\n  config:\n    provider: zai-coding-cn\n    model: glm-5.4\n`
       writeFileSync(patchPath, patch)
       const env = { ...process.env, DSH_HOME: isolatedHome.home }
-      const dump = execFileSync('dsh', ['--profile', 'vscode', '--dump-config'], { env, encoding: 'utf8' })
+      const dump = dshExecFileSync(controller, ['--profile', 'vscode', '--dump-config'], { env, encoding: 'utf8' })
       if (!/zai-coding-cn/.test(dump) || !/glm-5\.4/.test(dump)) throw new Error('the acp override did not make it into the composed config')
       const previousHome = process.env.DSH_HOME
       process.env.DSH_HOME = isolatedHome.home

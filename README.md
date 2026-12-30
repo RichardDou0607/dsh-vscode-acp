@@ -8,7 +8,8 @@ MCP server so the agent can use the editor: diagnostics, open editors, open file
 and **native diff review** of proposed edits (nothing is written until you accept).
 
 Status: **Phases 1–4 complete + two real-machine UX feedback rounds** — verified on VS Code 1.151
-against DSH 0.3.0-rc.4, with the ACP contract regression green on both 0.3.0-rc.3 and 0.3.0-rc.4.
+against DSH 0.3.0-rc.4 (macOS) and DSH 0.4.0-rc.2 (Windows, 2026-12-30), with the ACP contract
+regression green on 0.3.0-rc.3, 0.3.0-rc.4 and 0.4.0-rc.2.
 UI language follows VS Code's display language (English / 简体中文); the chat is drawn with the
 DSH desktop design tokens (`docs/dsh-theme-tokens.json`) and Montserrat in two themes — **黑底**
 and **白底** — following VS Code or forced with the header's sun/moon button.
@@ -28,7 +29,10 @@ Design, decisions and the phased plan live in [PLAN.md](./PLAN.md); the host↔U
 ## Prerequisites
 
 - `dsh` reachable by the extension (any one of): `dshAcp.command` setting → `dsh` on `PATH` →
-  the desktop app's bundled CLI (macOS: `/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh`)
+  the desktop app's bundled CLI (macOS: `/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh`;
+  Linux: `/opt/DeepSeek Harness/resources/runtime/cli/bin/dsh`; Windows: the per-user / per-machine
+  install dirs' `resources\runtime\cli\bin\dsh.cmd`, and — for an install into a custom folder such as
+  `D:\DeepSeek Harness` — the `InstallLocation` the installer wrote to the Uninstall registry key)
   → `npx --yes @deepseek-ai/dsh@<dshAcp.pinVersion>`
 - Node ≥ 20 for building
 
@@ -52,14 +56,14 @@ npm run package          # dsh-vscode-acp-<version>.vsix (local install only)
 | --- | --- | --- |
 | macOS (arm64) | ✅ full suite | `test:ext` 41/41 · `test:installed` 7/7 · `layout_assert` |
 | Linux (arm64, Ubuntu 24.04 VM) | ✅ build + unit + integration + real VS Code (no model keys) | `npm test` 82 · `test:integration` 27 · `test:nocred` 4/4 against both dsh 0.2.1-rc.2 (PATH) and 0.3.0-rc.4 (npx fallback) · `vsce package` |
-| Windows | 🟡 code paths covered by unit tests (injected `win32`), **not run on a machine** | `.cmd`/`.bat` spawn via shell, `C:\…` session-dir encoding, per-platform install hint |
+| Windows 11 (x64, VS Code 1.151.1 user install, DSH 0.4.0-rc.2 desktop install in a custom dir) | ✅ full suite on a real machine (2026-12-30) | `npm test` 87 · `test:integration` 28 · `npm run contract` 25/25 invariants (5 probes, 51 steps) · `test:nocred` 4/4 · `test:ext` 41/41 · `test:installed` 7/7 · `test:reload` 5/5 · `vsce package` |
 
 One VSIX for every platform (`engines.vscode ^1.101.0`); platform differences live only in the runtime
 resolver / spawn options. `dshAcp.command` accepts a bare path or a command line
 (`npx --yes @deepseek-ai/dsh@0.3.0-rc.4`, `"/opt/DeepSeek Harness/…/dsh" --profile acp`). On Linux the
 desktop-app CLI path (`/opt/DeepSeek Harness/…`) is a best guess — set `dshAcp.command` if yours differs.
 
-Install the VSIX with `code --install-extension dsh-vscode-acp-0.6.7.vsix`, then open the **DSH**
+Install the VSIX with `code --install-extension dsh-vscode-acp-0.6.8.vsix`, then open the **DSH**
 view — it lives in the **Secondary Side Bar** on the right (top-right "DSH" icon). One compact
 header: the current session's title (click to switch or close open sessions), **+** for a new
 session and a **history** button listing every session across all folders; the model / reasoning
@@ -118,7 +122,10 @@ assertions without re-running the probes with `npm run contract -- --fixtures-on
 Run it against several builds with `npm run contract:matrix -- --npx 0.3.0-rc.3`
 (downloads that version on first use) or `DSH_MATRIX="label=/path/to/dsh"`.
 
-Current matrix: **rc.4 (local) 21/21 · rc.3 (npx) 21/21**.
+Current matrix: **rc.4 (mac, local) 21/21 · rc.3 (mac, npx) 21/21 · 0.4.0-rc.2 (Windows, desktop CLI) 25/25**.
+On Windows a bare `DSH_BIN=dsh` is resolved to the `dsh.cmd` on PATH (`where.exe`); a `.cmd` launcher
+runs through cmd.exe as one quoted command line, and the probes link your credentials into the isolated
+DSH_HOME with a hard link / junction when the symlink privilege is absent (Developer Mode off).
 
 ## Agent questions (Phase 4, optional)
 
@@ -135,7 +142,7 @@ cards in the chat. Enable it (additive, reversible) with two commands — see
 | `dshAcp.command` | `""` | Explicit `dsh` path (empty = auto-resolve) |
 | `dshAcp.profile` | `acp` | Profile to launch; derive a dedicated profile later to get plugins inside VS Code |
 | — (DSH profile) | — | The model list comes from the profile's LLM providers. The `vscode` profile used on this machine composes DeepSeek **and** the GLM provider (`@deepseek-ai/dsh-llm-pi-ai`, `zai-coding-cn`: GLM-5.3 / 5.3-Flash / 5.4 / 5.3-FlashX) via `~/.dsh/profiles/vscode/cordis.patch.yml`; add other providers the same way (copy the block from the desktop profile's patch). |
-| `dshAcp.pinVersion` | `0.3.0-rc.4` | npx fallback version + "verified against" banner |
+| `dshAcp.pinVersion` | `0.4.0-rc.2` | npx fallback version + "verified against" banner |
 | `dshAcp.permissionMode` | `ask` | `ask`: every sandbox escalation shows a card; `allowSameKind`: once you allow a tool, that tool title is auto-allowed for the session; `auto`: **nothing is asked** — explicit opt-in with a persistent warning banner. Switchable from the chat: the composer's **Permissions** picker writes this setting (global). |
 | `dshAcp.ideMcpPort` | `47321` | Preferred loopback port for the IDE MCP server (random fallback when busy — e.g. a second VS Code instance) |
 | `dshAcp.attachOpenFile` / `dshAcp.attachSelection` | `true` | Append `<ide_opened_file>` / `<ide_selection>` to every prompt |

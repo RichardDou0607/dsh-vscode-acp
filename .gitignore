@@ -6,4 +6,5 @@ spike/fixtures/raw/
 spike/workspace/
 spike/tmp/
 spike/dsh-acp-smoke-*.txt
+spike/acl-recovery/
 dist/

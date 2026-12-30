@@ -4,25 +4,69 @@
  * test/extension/suite.mjs inside it. Uses the locally installed VS Code (no download), with a
  * throwaway user-data/extensions dir so nothing of the user's environment leaks in or out.
  *
- *   node scripts/test-extension.mjs            # macOS default app path; env VSCODE_EXECUTABLE overrides
+ *   node scripts/test-extension.mjs            # finds the local VS Code (standard dirs → PATH shim → registry); env VSCODE_EXECUTABLE overrides
  *   DSH_SMOKE_SKIP_MCP=1 ...                   # (reserved)
  */
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync, readFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, dirname, basename } from 'node:path'
+import { tmpdir, homedir } from 'node:os'
+import { join, dirname, basename, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+/** `where`/`which` for one executable name; first hit or null. */
+function whichPath(name) {
+  try {
+    const out = execFileSync(process.platform === 'win32' ? 'where.exe' : 'which', [name], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    return out.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? null
+  } catch { return null }
+}
+
+/** Windows only: InstallLocation of every "Microsoft Visual Studio Code" uninstall entry. */
+function vscodeInstallDirs() {
+  if (process.platform !== 'win32') return []
+  const dirs = []
+  for (const hive of ['HKCU', 'HKLM']) {
+    const uninstallRoot = `${hive}\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall`
+    let search = ''
+    try { search = execFileSync('reg', ['query', uninstallRoot, '/s', '/d', '/f', 'Visual Studio Code'], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }) } catch { continue }
+    let key = null
+    for (const raw of search.split(/\r?\n/)) {
+      const line = raw.trimEnd()
+      if (/^HKEY_/i.test(line)) { key = line; continue }
+      if (key !== null && /^\s*DisplayName\s+REG_\w+\s+.*Visual Studio Code/i.test(line)) {
+        try {
+          const v = execFileSync('reg', ['query', key, '/v', 'InstallLocation'], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+          const m = /InstallLocation\s+REG_\w+\s+(.+?)\s*$/im.exec(v)
+          if (m && !dirs.includes(m[1])) dirs.push(m[1])
+        } catch { /* no InstallLocation */ }
+        key = null
+      }
+    }
+  }
+  return dirs
+}
+
 /** Locate the VS Code binary: env override, then the usual app bundles (stable → insiders). */
 function findExecutable() {
+  const env = process.env
+  const home = env.HOME ?? env.USERPROFILE ?? homedir()
+  // The `code` / `code.cmd` shim lives in `<install>\bin\`, beside the binary.
+  const onPath = whichPath(process.platform === 'win32' ? 'code.cmd' : 'code')
+  const fromPath = onPath ? join(dirname(dirname(onPath)), process.platform === 'win32' ? 'Code.exe' : process.platform === 'darwin' ? 'Electron' : 'code') : null
   const candidates = [
-    process.env.VSCODE_EXECUTABLE,
+    env.VSCODE_EXECUTABLE,
     '/Applications/Visual Studio Code.app/Contents/MacOS/Code',
     '/Applications/Visual Studio Code.app/Contents/MacOS/Electron',
     '/Applications/Visual Studio Code - Insiders.app/Contents/MacOS/Code - Insiders',
-    join(process.env.HOME ?? '', 'Applications', 'Visual Studio Code.app', 'Contents', 'MacOS', 'Code'),
+    join(home, 'Applications', 'Visual Studio Code.app', 'Contents', 'MacOS', 'Code'),
+    join(env.LOCALAPPDATA ?? join(home, 'AppData', 'Local'), 'Programs', 'Microsoft VS Code', 'Code.exe'),
+    join(env.ProgramFiles ?? join(home.split(sep)[0] ?? 'C:', 'Program Files'), 'Microsoft VS Code', 'Code.exe'),
+    '/usr/share/code/code', '/usr/bin/code', '/snap/bin/code', '/opt/VSCode/code', '/var/lib/flatpak/exports/bin/com.visualstudio.code',
+    fromPath,
+    ...vscodeInstallDirs().map((dir) => join(dir, 'Code.exe')),
   ].filter(Boolean)
   for (const c of candidates) if (existsSync(c)) return c
   console.error('[smoke] VS Code executable not found; set VSCODE_EXECUTABLE=/path/to/Code . Tried:\n  ' + candidates.join('\n  '))
@@ -55,7 +99,9 @@ if (installed) {
   if (!vsix) { console.error('[smoke] --installed needs a .vsix in the repo root (run npm run package)'); process.exit(2) }
   vsixExtensionDir = join(tmp, 'vsix', 'extension')
   mkdirSync(join(tmp, 'vsix'), { recursive: true })
-  execFileSync('unzip', ['-q', vsix, '-d', join(tmp, 'vsix')])
+  // A .vsix is a zip: `unzip` on macOS/Linux, bsdtar (ships with Windows 10+) on Windows.
+  if (process.platform === 'win32') execFileSync('tar', ['-xf', vsix, '-C', join(tmp, 'vsix')])
+  else execFileSync('unzip', ['-q', vsix, '-d', join(tmp, 'vsix')])
   if (!existsSync(join(vsixExtensionDir, 'package.json'))) { console.error('[smoke] unpacked VSIX has no extension/package.json'); process.exit(2) }
   console.log(`[smoke] verifying the packaged bits of ${basename(vsix)} (${vsixExtensionDir.replace(tmp, '<tmp>')})`)
 }
@@ -87,7 +133,12 @@ function launch({ phase, resultPath, label = 'smoke' }) {
   const tee = (d, out) => { tail = (tail + d.toString()).slice(-8_000); out.write(d) }
   child.stdout.on('data', (d) => tee(d, process.stdout))
   child.stderr.on('data', (d) => tee(d, process.stderr))
-  const timer = setTimeout(() => { console.error(`[${label}] global timeout (10 min) → killing VS Code`); child.kill('SIGKILL') }, 10 * 60_000)
+  const timer = setTimeout(() => {
+    console.error(`[${label}] global timeout (10 min) → killing VS Code`)
+    // Windows: take the whole tree (main + renderer + extension host), not only the launcher process.
+    if (process.platform === 'win32' && child.pid) { try { execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }) } catch { /* already gone */ } }
+    try { child.kill('SIGKILL') } catch { /* already gone */ }
+  }, 10 * 60_000)
   return new Promise((resolve) => {
     child.on('exit', (code, signal) => {
       clearTimeout(timer)
